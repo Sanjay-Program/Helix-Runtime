@@ -1,0 +1,7 @@
+setup.py
+bdna/__init__.py
+bdna.egg-info/PKG-INFO
+bdna.egg-info/SOURCES.txt
+bdna.egg-info/dependency_links.txt
+bdna.egg-info/not-zip-safe
+bdna.egg-info/top_level.txt

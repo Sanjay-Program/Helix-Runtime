@@ -1,0 +1,29 @@
+# Build directories
+build/
+bin/
+
+# Object files and libraries
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# MacOS
+.DS_Store
+
+# Data/Model files (if users download models, we don't want to push them)
+*.bin
+*.gguf
+*.onnx
