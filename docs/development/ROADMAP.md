@@ -1,5 +1,11 @@
 # Development Roadmap
 
+The current verified implementation map, dependency-aware architecture
+sequence, and target design are maintained in the
+[architecture audit](../architecture/CURRENT_ARCHITECTURE_AUDIT.md),
+[architecture roadmap](../architecture/ROADMAP.md), and
+[target architecture](../architecture/TARGET_ARCHITECTURE.md).
+
 ## Phase 3: pretrained model and numerical parity — completed for one model
 
 - Added a strict, external Safetensors F32 adapter without changing the existing

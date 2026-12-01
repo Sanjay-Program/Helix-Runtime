@@ -115,3 +115,8 @@ records end-to-end fixed-decode timing, and retains per-run raw samples. See
 [the competitive comparison](COMPETITIVE_COMPARISON.md) and its
 [methodology](BENCHMARK_METHODOLOGY.md); do not substitute the older baseline
 numbers for that separate campaign.
+
+The December 1 baseline rerun, CTest result, operator profile, and rejected
+GEMV experiments are summarized in [BASELINE_STATUS.md](BASELINE_STATUS.md),
+with raw samples under
+[`phase1_cpu_audit_20261201`](../../benchmarks/results/phase1_cpu_audit_20261201/).

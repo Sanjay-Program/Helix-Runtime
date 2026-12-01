@@ -2,6 +2,11 @@
 
 CTest covers tensor, memory, thread, GEMM, graph, quantization, native model, tree, CV, scikit, unification, and benchmark fixture behavior.
 
+The GEMM test also covers dispatched GEMV against a scalar reference for a
+row/vector-tail shape (5x9) and representative model projection shapes
+(384x128 and 128x512). These checks use explicit error handling, so they remain
+active in Release builds where `assert` may be disabled.
+
 The native model fixture is generated at test runtime and validates:
 
 - Configuration parsing

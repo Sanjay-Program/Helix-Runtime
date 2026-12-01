@@ -1,0 +1,221 @@
+{
+  "captured_at": "2026-12-01T10:58:45.351624+05:30",
+  "system": {
+    "os": {
+      "NAME": "Freedesktop SDK",
+      "VERSION": "26.08 (Flatpak runtime)",
+      "VERSION_ID": "26.08",
+      "ID": "org.freedesktop.platform",
+      "PRETTY_NAME": "Freedesktop SDK 26.08 (Flatpak runtime)",
+      "BUG_REPORT_URL": "https://gitlab.com/freedesktop-sdk/freedesktop-sdk/issues"
+    },
+    "kernel": "7.3.4-100.fc43.x86_64",
+    "architecture": "x86_64",
+    "uname": "Linux-7.3.4-100.fc43.x86_64-x86_64-with-glibc2.44"
+  },
+  "cpu": {
+    "model": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+    "vendor": "GenuineIntel",
+    "physical_cores": 4,
+    "logical_processors": 8,
+    "flags": "fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb cat_l2 cdp_l2 ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb intel_pt avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid movdiri movdir64b fsrm avx512_vp2intersect md_clear ibt flush_l1d arch_capabilities",
+    "current_frequency_khz_by_cpu": {
+      "cpu7": 1300000,
+      "cpu5": 1300000,
+      "cpu3": 1300000,
+      "cpu1": 1300000,
+      "cpu6": 1299986,
+      "cpu4": 1299975,
+      "cpu2": 1299973,
+      "cpu0": 1300000
+    },
+    "min_frequency_khz": "400000",
+    "max_frequency_khz": "2000000",
+    "governor": "powersave",
+    "caches": {
+      "2": {
+        "type": "Unified",
+        "size": "1280K",
+        "line_size": "64"
+      },
+      "1": {
+        "type": "Instruction",
+        "size": "32K",
+        "line_size": "64"
+      },
+      "3": {
+        "type": "Unified",
+        "size": "8192K",
+        "line_size": "64"
+      }
+    },
+    "numa_nodes": "0"
+  },
+  "memory_bytes": {
+    "MemTotal": 7937122304,
+    "MemAvailable": 935755776,
+    "SwapTotal": 7936667648,
+    "SwapFree": 3008024576
+  },
+  "zram": [
+    {
+      "device": "zram0",
+      "disksize": "7936671744",
+      "mm_stat": "4485083136 1677682764 1713868800        0 2158264320    16284   413473    51658   221167"
+    }
+  ],
+  "gpu_devices": [
+    {
+      "device": "card1",
+      "vendor_id": "0x8086",
+      "device_id": "0x9a78",
+      "driver": "i915"
+    }
+  ],
+  "thermal_zones": [
+    {
+      "zone": "thermal_zone2",
+      "type": "INT3400 Thermal",
+      "temperature_c": 20.0
+    },
+    {
+      "zone": "thermal_zone0",
+      "type": "acpitz",
+      "temperature_c": 43.0
+    },
+    {
+      "zone": "thermal_zone3",
+      "type": "x86_pkg_temp",
+      "temperature_c": 44.0
+    },
+    {
+      "zone": "thermal_zone1",
+      "type": "SEN1",
+      "temperature_c": 40.05
+    },
+    {
+      "zone": "thermal_zone4",
+      "type": "TCPU",
+      "temperature_c": 44.0
+    }
+  ],
+  "rapl_zones": [
+    {
+      "zone": "intel-rapl:0:0",
+      "name": "core",
+      "energy_uj_readable": true,
+      "max_energy_range_uj": "262143328850"
+    },
+    {
+      "zone": "intel-rapl:0",
+      "name": "package-0",
+      "energy_uj_readable": true,
+      "max_energy_range_uj": "262143328850"
+    },
+    {
+      "zone": "intel-rapl:0:1",
+      "name": "uncore",
+      "energy_uj_readable": true,
+      "max_energy_range_uj": "262143328850"
+    }
+  ],
+  "load_average": [
+    2.55810546875,
+    2.88134765625,
+    2.37548828125
+  ],
+  "tools": {
+    "gcc": "gcc (GCC) 16.2.0",
+    "cmake": "cmake version 4.4.4",
+    "python": "3.14.9",
+    "perf_available": true,
+    "valgrind": "valgrind-3.28.0"
+  },
+  "notes": {
+    "energy_measurement": "RAPL counter availability does not establish reliable per-process energy; no energy result recorded."
+  },
+  "thermal_throttle_counters": {
+    "captured_at": "2026-12-01T10:59:47.650676+05:30",
+    "per_cpu": [
+      {
+        "cpu": "cpu0",
+        "core_throttle_count": 0,
+        "core_throttle_total_time_ms": 0,
+        "core_throttle_max_time_ms": 0,
+        "package_throttle_count": 0,
+        "package_throttle_total_time_ms": 0,
+        "package_throttle_max_time_ms": 0
+      },
+      {
+        "cpu": "cpu1",
+        "core_throttle_count": 0,
+        "core_throttle_total_time_ms": 0,
+        "core_throttle_max_time_ms": 0,
+        "package_throttle_count": 0,
+        "package_throttle_total_time_ms": 0,
+        "package_throttle_max_time_ms": 0
+      },
+      {
+        "cpu": "cpu2",
+        "core_throttle_count": 0,
+        "core_throttle_total_time_ms": 0,
+        "core_throttle_max_time_ms": 0,
+        "package_throttle_count": 0,
+        "package_throttle_total_time_ms": 0,
+        "package_throttle_max_time_ms": 0
+      },
+      {
+        "cpu": "cpu3",
+        "core_throttle_count": 0,
+        "core_throttle_total_time_ms": 0,
+        "core_throttle_max_time_ms": 0,
+        "package_throttle_count": 0,
+        "package_throttle_total_time_ms": 0,
+        "package_throttle_max_time_ms": 0
+      },
+      {
+        "cpu": "cpu4",
+        "core_throttle_count": 0,
+        "core_throttle_total_time_ms": 0,
+        "core_throttle_max_time_ms": 0,
+        "package_throttle_count": 0,
+        "package_throttle_total_time_ms": 0,
+        "package_throttle_max_time_ms": 0
+      },
+      {
+        "cpu": "cpu5",
+        "core_throttle_count": 0,
+        "core_throttle_total_time_ms": 0,
+        "core_throttle_max_time_ms": 0,
+        "package_throttle_count": 0,
+        "package_throttle_total_time_ms": 0,
+        "package_throttle_max_time_ms": 0
+      },
+      {
+        "cpu": "cpu6",
+        "core_throttle_count": 0,
+        "core_throttle_total_time_ms": 0,
+        "core_throttle_max_time_ms": 0,
+        "package_throttle_count": 0,
+        "package_throttle_total_time_ms": 0,
+        "package_throttle_max_time_ms": 0
+      },
+      {
+        "cpu": "cpu7",
+        "core_throttle_count": 0,
+        "core_throttle_total_time_ms": 0,
+        "core_throttle_max_time_ms": 0,
+        "package_throttle_count": 0,
+        "package_throttle_total_time_ms": 0,
+        "package_throttle_max_time_ms": 0
+      }
+    ],
+    "interpretation": "Cumulative kernel counters; no before/after delta was synchronized to individual benchmark runs."
+  },
+  "storage": {
+    "path": ".",
+    "total_bytes": 509332160512,
+    "used_bytes": 474584428544,
+    "free_bytes": 28108312576
+  }
+}

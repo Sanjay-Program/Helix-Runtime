@@ -31,9 +31,63 @@ static float max_err(const float* a, const float* b, int n) {
     return e;
 }
 
+static void test_gemv_shape(int rows, int cols) {
+    size_t weight_count = (size_t)rows * (size_t)cols;
+    float* weights = (float*)malloc(weight_count * sizeof(float));
+    float* input = (float*)malloc((size_t)cols * sizeof(float));
+    float* actual = (float*)malloc((size_t)rows * sizeof(float));
+    float* expected = (float*)malloc((size_t)rows * sizeof(float));
+    if (!weights || !input || !actual || !expected) {
+        fprintf(stderr, "GEMV test allocation failed for %dx%d\n", rows, cols);
+        free(expected);
+        free(actual);
+        free(input);
+        free(weights);
+        exit(EXIT_FAILURE);
+    }
+
+    for (size_t i = 0; i < weight_count; i++) {
+        weights[i] = (float)((int)(i % 17) - 8) * 0.03125f;
+    }
+    for (int i = 0; i < cols; i++) {
+        input[i] = (float)((i % 11) - 5) * 0.0625f;
+    }
+    for (int row = 0; row < rows; row++) {
+        float sum = 0.0f;
+        for (int col = 0; col < cols; col++) {
+            sum += weights[(size_t)row * cols + col] * input[col];
+        }
+        expected[row] = sum;
+    }
+
+    bdna_gemv_f32(weights, input, actual, rows, cols);
+    float error = max_err(actual, expected, rows);
+    for (int row = 0; row < rows; row++) {
+        if (!isfinite(actual[row])) error = INFINITY;
+    }
+    if (!isfinite(error) || error >= 1e-4f) {
+        fprintf(stderr, "GEMV %dx%d max error %.8g exceeds tolerance\n",
+                rows, cols, error);
+        free(expected);
+        free(actual);
+        free(input);
+        free(weights);
+        exit(EXIT_FAILURE);
+    }
+
+    free(expected);
+    free(actual);
+    free(input);
+    free(weights);
+}
+
 int main() {
     bdna_init();
     printf("SIMD: %s\n\n", bdna_simd_active_name());
+
+    test_gemv_shape(5, 9);
+    test_gemv_shape(384, 128);
+    test_gemv_shape(128, 512);
 
     int sizes[][3] = {{128,128,128}, {256,256,256}, {512,512,512}, {1024,1024,1024}};
     for (int s = 0; s < 4; s++) {

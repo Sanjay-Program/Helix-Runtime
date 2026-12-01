@@ -1,0 +1,11 @@
+==10973== Callgrind, a call-graph generating cache profiler
+==10973== Copyright (C) 2002-2017, and GNU GPL'd, by Josef Weidendorfer et al.
+==10973== Using Valgrind-3.28.0 and LibVEX; rerun with -h for copyright info
+==10973== Command: <temporary>/test_external_model <pinned-checkpoint>/model.safetensors <temporary>/callgrind.inference.log xxxxxxxxxxxxxxxx
+==10973==
+==10973== For interactive control, run 'callgrind_control -h'.
+==10973==
+==10973== Events    : Ir
+==10973== Collected : 12281761
+==10973==
+==10973== I   refs:      12,281,761
