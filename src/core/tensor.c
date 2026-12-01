@@ -224,9 +224,11 @@ bdna_tensor_t* bdna_tensor_to_ternary(bdna_tensor_t* t) {
     
     // 2. Quantize to {-1, 0, 1} and pack into int8_t (4 values per byte)
     // -1 = 3 (11), 0 = 0 (00), 1 = 1 (01)
+    if (num_elements <= 0 || num_elements > (INT64_MAX - 3) / 4) return NULL;
     int64_t packed_size = (num_elements + 3) / 4;
-    int8_t* packed_data = (int8_t*)bdna_aligned_malloc(packed_size, 64);
-    memset(packed_data, 0, packed_size);
+    int8_t* packed_data = (int8_t*)bdna_aligned_malloc((size_t)packed_size, 64);
+    if (!packed_data) return NULL;
+    memset(packed_data, 0, (size_t)packed_size);
     
     for (int64_t i = 0; i < num_elements; i++) {
         float val = src_data[i] / gamma;

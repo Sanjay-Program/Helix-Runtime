@@ -46,3 +46,11 @@ bdna-ai-runtime/
 ├── examples/               # MLP, quantize, pipeline
 └── python/bdna/            # Python bindings
 ```
+
+## Verification status
+
+The 70-phase descriptions and README speed claims are product history, not current verification evidence.
+Current implementation status is maintained in
+[docs/architecture/IMPLEMENTATION_INVENTORY.md](architecture/IMPLEMENTATION_INVENTORY.md).
+The native model execution audit is maintained in
+[docs/architecture/MODEL_EXECUTION_AUDIT.md](architecture/MODEL_EXECUTION_AUDIT.md).

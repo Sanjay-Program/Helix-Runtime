@@ -11,6 +11,10 @@ option(BDNA_BUILD_PYTHON "Build Python bindings" OFF)
 option(BDNA_USE_OPENMP "Use OpenMP for multi-threading" OFF)
 option(BDNA_USE_CUDA "Build CUDA backend" OFF)
 option(BDNA_USE_METAL "Build Metal backend (macOS)" OFF)
+set(BDNA_TINYSTORIES_MODEL "" CACHE FILEPATH
+    "Path to an external TinyStories model.safetensors checkpoint")
+set(BDNA_TINYSTORIES_REFERENCE_DIR "" CACHE PATH
+    "Directory containing the pinned TinyStories gpt.py reference implementation")
 
 # Compiler flags
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -O3 -fPIC -ffast-math")
@@ -28,6 +32,7 @@ if(BDNA_USE_OPENMP)
     find_package(OpenMP REQUIRED)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fopenmp")
 endif()
+find_package(Threads REQUIRED)
 
 # Source files
 set(BDNA_CORE_SRC
@@ -71,6 +76,7 @@ set(BDNA_CORE_SRC
     src/onnx/onnx_parser.c
     src/pipeline/pipeline.c
     src/pipeline/dataloader.c
+    src/model/model.c
 )
 
 # Static library
@@ -128,6 +134,52 @@ if(BDNA_BUILD_TESTS)
     target_link_libraries(test_quant bdna_static)
     add_test(NAME quant COMMAND test_quant)
 
+    add_executable(test_model tests/test_model.c)
+    target_link_libraries(test_model PRIVATE bdna_static m)
+    add_test(NAME model COMMAND test_model)
+
+    add_executable(test_external_model tests/test_external_model.c)
+    target_link_libraries(test_external_model PRIVATE bdna_static m)
+    add_executable(test_safetensors tests/test_safetensors.c)
+    target_link_libraries(test_safetensors PRIVATE bdna_static m)
+    if(BDNA_TINYSTORIES_MODEL)
+        add_test(NAME safetensors_loader_rejects_malformed
+            COMMAND test_safetensors "${BDNA_TINYSTORIES_MODEL}")
+    else()
+        add_test(NAME safetensors_loader_rejects_malformed
+            COMMAND test_safetensors)
+    endif()
+    if(BDNA_TINYSTORIES_MODEL)
+        string(REPEAT "a" 255 BDNA_TINYSTORIES_LONG_PROMPT)
+        add_test(NAME external_model_loader COMMAND test_external_model
+            "${BDNA_TINYSTORIES_MODEL}"
+            "${CMAKE_CURRENT_BINARY_DIR}/tiny-stories-logits.bin"
+            "Once upon a time"
+            "Tamil: தமிழ்; emoji: 😀"
+            "${BDNA_TINYSTORIES_LONG_PROMPT}")
+        find_package(Python3 COMPONENTS Interpreter REQUIRED)
+        add_test(NAME external_model_python_api
+            COMMAND ${CMAKE_COMMAND} -E env
+                "BDNA_LIBRARY_PATH=$<TARGET_FILE:bdna_shared>"
+                "PYTHONPATH=${CMAKE_SOURCE_DIR}/python"
+                ${Python3_EXECUTABLE}
+                "${CMAKE_SOURCE_DIR}/tests/test_python_external_model.py"
+                --weights "${BDNA_TINYSTORIES_MODEL}")
+        set_tests_properties(external_model_python_api PROPERTIES
+            ENVIRONMENT "OMP_NUM_THREADS=1")
+        if(BDNA_TINYSTORIES_REFERENCE_DIR)
+            add_test(NAME external_model_reference
+                COMMAND ${Python3_EXECUTABLE}
+                    "${CMAKE_SOURCE_DIR}/tests/reference_tinystories.py"
+                    --binary $<TARGET_FILE:test_external_model>
+                    --weights "${BDNA_TINYSTORIES_MODEL}"
+                    --reference-dir "${BDNA_TINYSTORIES_REFERENCE_DIR}")
+            set_tests_properties(external_model_reference PROPERTIES
+                ENVIRONMENT "OMP_NUM_THREADS=1"
+                SKIP_RETURN_CODE 77)
+        endif()
+    endif()
+
     add_executable(test_tree tests/test_tree.c)
     target_link_libraries(test_tree bdna_static)
     add_test(NAME tree COMMAND test_tree)
@@ -147,6 +199,8 @@ if(BDNA_BUILD_TESTS)
     add_executable(test_benchmark tests/test_benchmark.c)
     target_link_libraries(test_benchmark PRIVATE bdna_static pthread m)
     add_test(NAME test_benchmark COMMAND test_benchmark)
+    set_tests_properties(test_benchmark PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endif()
 
 add_executable(test_universal tests/test_universal.c)
@@ -171,6 +225,9 @@ if(BDNA_BUILD_BENCHMARKS)
 
     add_executable(bench_text benchmarks/text_bdna.c)
     target_link_libraries(bench_text PRIVATE bdna_static pthread m)
+
+    add_executable(bench_external_model benchmarks/bench_external_model.c)
+    target_link_libraries(bench_external_model PRIVATE bdna_static m)
 endif()
 
 # --- BENCHMARKS (Phase 16) ---
@@ -191,4 +248,4 @@ install(TARGETS bdna_static bdna_shared
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin)
-install(FILES include/bdna.h include/bdna_memory.h DESTINATION include)
+install(FILES include/bdna.h include/bdna_memory.h include/bdna_model.h include/bdna_tensor.h DESTINATION include)

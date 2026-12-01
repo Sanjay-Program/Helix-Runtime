@@ -75,7 +75,8 @@ void bdna_temporal_knn_sample(const bdna_sparse_graph_t* graph, const float* tim
 
     /* Simple bubble sort for small k (k << deg typically) */
     typedef struct { int idx; float dt; } pair_t;
-    pair_t* pairs = (pair_t*)alloca(deg * sizeof(pair_t));
+    pair_t* pairs = (pair_t*)malloc((size_t)deg * sizeof(pair_t));
+    if (!pairs) return;
     float t0 = timestamps[node_id];
     for (int i = 0; i < deg; i++) {
         pairs[i].idx = graph->col_idx[start + i];
@@ -93,4 +94,5 @@ void bdna_temporal_knn_sample(const bdna_sparse_graph_t* graph, const float* tim
         neighbors[i] = pairs[i].idx;
         if (neighbor_times) neighbor_times[i] = pairs[i].dt;
     }
+    free(pairs);
 }

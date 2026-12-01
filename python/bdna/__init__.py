@@ -7,7 +7,10 @@ import ctypes
 from ctypes import cdll, c_void_p, c_int, c_float, c_char_p, c_size_t, c_int64, POINTER, Structure, c_bool
 
 # Load shared library
-_lib_path = os.path.join(os.path.dirname(__file__), "..", "..", "build", "libbdna.so")
+_lib_path = os.environ.get(
+    "BDNA_LIBRARY_PATH",
+    os.path.join(os.path.dirname(__file__), "..", "..", "build", "libbdna.so"),
+)
 if not os.path.exists(_lib_path):
     _lib_path = "libbdna.so"
 
@@ -902,4 +905,247 @@ def set_backend(backend_str):
     if res != 0:
         print(f"Warning: Backend '{backend_str}' is not supported by this build. Falling back to CPU.", file=sys.stderr)
 
-__all__ = ["Tensor", "Graph", "Value", "BDNAAllocator", "init_runtime", "shutdown_runtime", "set_backend", "SGD", "Adam", "AMPScaler", "init_process_group", "DistributedDataParallel", "BoundingBox", "Tracker", "KMeans", "KNeighborsClassifier", "GradientBoostingClassifier", "IsolationForest", "Dataset", "DataLoader"]
+# =============================================================================
+# Native Tiny Decoder (BDM1)
+# =============================================================================
+
+class ModelConfig(Structure):
+    _fields_ = [
+        ("architecture", ctypes.c_char * 64),
+        ("weight_format", ctypes.c_char * 32),
+        ("vocabulary_size", c_int),
+        ("hidden_size", c_int),
+        ("intermediate_size", c_int),
+        ("num_hidden_layers", c_int),
+        ("num_attention_heads", c_int),
+        ("num_key_value_heads", c_int),
+        ("head_dim", c_int),
+        ("context_length", c_int),
+        ("bos_token_id", c_int),
+        ("eos_token_id", c_int),
+        ("pad_token_id", c_int),
+        ("rms_norm_eps", c_float),
+        ("rope_theta", c_float),
+        ("memory_limit_bytes", ctypes.c_uint64),
+    ]
+
+class GenerationConfig(Structure):
+    _fields_ = [
+        ("temperature", c_float),
+        ("top_k", c_int),
+        ("top_p", c_float),
+        ("max_new_tokens", c_int),
+        ("seed", ctypes.c_uint),
+    ]
+
+if _bdna:
+    _bdna.bdna_model_config_init.argtypes = [POINTER(ModelConfig)]
+    _bdna.bdna_model_config_init.restype = c_int
+    _bdna.bdna_model_config_tinystories_byte_gpt.argtypes = [POINTER(ModelConfig)]
+    _bdna.bdna_model_config_tinystories_byte_gpt.restype = c_int
+    _bdna.bdna_model_config_load.argtypes = [c_char_p, POINTER(ModelConfig)]
+    _bdna.bdna_model_config_load.restype = c_int
+    _bdna.bdna_native_model_load.argtypes = [c_char_p, POINTER(ModelConfig)]
+    _bdna.bdna_native_model_load.restype = c_void_p
+    _bdna.bdna_native_model_load_safetensors.argtypes = [c_char_p, POINTER(ModelConfig)]
+    _bdna.bdna_native_model_load_safetensors.restype = c_void_p
+    _bdna.bdna_native_model_load_safetensors_ex.argtypes = [
+        c_char_p, POINTER(ModelConfig), POINTER(c_void_p),
+        POINTER(ctypes.c_char), c_size_t
+    ]
+    _bdna.bdna_native_model_load_safetensors_ex.restype = c_int
+    _bdna.bdna_model_destroy.argtypes = [c_void_p]
+    _bdna.bdna_model_reset.argtypes = [c_void_p]
+    _bdna.bdna_model_reset.restype = c_int
+    _bdna.bdna_model_prefill.argtypes = [c_void_p, POINTER(c_int), c_size_t]
+    _bdna.bdna_model_prefill.restype = c_int
+    _bdna.bdna_model_decode.argtypes = [c_void_p, c_int, POINTER(c_int)]
+    _bdna.bdna_model_decode.restype = c_int
+    _bdna.bdna_model_get_logits.argtypes = [c_void_p, POINTER(c_float), c_size_t]
+    _bdna.bdna_model_get_logits.restype = c_int
+    _bdna.bdna_model_tokenizer_load.argtypes = [c_char_p]
+    _bdna.bdna_model_tokenizer_load.restype = c_void_p
+    _bdna.bdna_model_tokenizer_byte_level_create.restype = c_void_p
+    _bdna.bdna_model_tokenizer_destroy.argtypes = [c_void_p]
+    _bdna.bdna_model_tokenizer_encode.argtypes = [
+        c_void_p, c_char_p, POINTER(c_int), c_size_t, POINTER(c_size_t)
+    ]
+    _bdna.bdna_model_tokenizer_encode.restype = c_int
+    _bdna.bdna_model_tokenizer_decode.argtypes = [
+        c_void_p, POINTER(c_int), c_size_t, POINTER(c_void_p)
+    ]
+    _bdna.bdna_model_tokenizer_decode.restype = c_int
+    _bdna.bdna_model_tokenizer_decode_bytes.argtypes = [
+        c_void_p, POINTER(c_int), c_size_t, POINTER(c_void_p), POINTER(c_size_t)
+    ]
+    _bdna.bdna_model_tokenizer_decode_bytes.restype = c_int
+    _bdna.bdna_model_string_free.argtypes = [c_void_p]
+    _bdna.bdna_model_generate.argtypes = [
+        c_void_p, c_void_p, POINTER(c_int), c_size_t, POINTER(GenerationConfig),
+        POINTER(c_int), c_size_t, POINTER(c_size_t)
+    ]
+    _bdna.bdna_model_generate.restype = c_int
+
+
+def _load_safetensors_model(weights_path, config):
+    model_ptr = c_void_p()
+    error_message = ctypes.create_string_buffer(192)
+    status = _bdna.bdna_native_model_load_safetensors_ex(
+        os.fsencode(weights_path), ctypes.byref(config), ctypes.byref(model_ptr),
+        error_message, len(error_message)
+    )
+    if status != 0 or not model_ptr.value:
+        detail = error_message.value.decode("utf-8", errors="replace")
+        raise RuntimeError(
+            f"Failed to load Safetensors model (status {status}): "
+            f"{detail or 'native loader returned no model'}"
+        )
+    return model_ptr.value
+
+
+class NativeModel:
+    def __init__(self, config_path, weights_path):
+        if not _bdna:
+            raise RuntimeError("BDNA shared library is unavailable")
+        self.config = ModelConfig()
+        status = _bdna.bdna_model_config_load(
+            os.fsencode(config_path), ctypes.byref(self.config)
+        )
+        if status != 0:
+            raise ValueError("Invalid model configuration")
+        if self.config.weight_format.decode("ascii") == "safetensors":
+            self._ptr = _load_safetensors_model(weights_path, self.config)
+        else:
+            self._ptr = _bdna.bdna_native_model_load(
+                os.fsencode(weights_path), ctypes.byref(self.config)
+            )
+        if not self._ptr:
+            raise RuntimeError("Failed to load native model weights")
+
+    @classmethod
+    def tinystories(cls, weights_path):
+        if not _bdna:
+            raise RuntimeError("BDNA shared library is unavailable")
+        instance = cls.__new__(cls)
+        instance.config = ModelConfig()
+        status = _bdna.bdna_model_config_tinystories_byte_gpt(
+            ctypes.byref(instance.config)
+        )
+        if status != 0:
+            raise RuntimeError("Failed to initialize TinyStories model config")
+        instance._ptr = _load_safetensors_model(weights_path, instance.config)
+        return instance
+
+    def reset(self):
+        if _bdna.bdna_model_reset(self._ptr) != 0:
+            raise RuntimeError("Failed to reset model")
+
+    def prefill(self, token_ids):
+        data = (c_int * len(token_ids))(*token_ids)
+        if _bdna.bdna_model_prefill(self._ptr, data, len(token_ids)) != 0:
+            raise RuntimeError("Failed to prefill model")
+
+    def decode(self, token_id):
+        output = c_int()
+        if _bdna.bdna_model_decode(self._ptr, token_id, ctypes.byref(output)) != 0:
+            raise RuntimeError("Failed to decode model token")
+        return output.value
+
+    def generate(self, tokenizer, prompt_ids, generation=None):
+        if generation is None:
+            generation = GenerationConfig(0.0, 0, 1.0, 64, 1)
+        prompt = (c_int * len(prompt_ids))(*prompt_ids)
+        generated = (c_int * generation.max_new_tokens)()
+        count = c_size_t()
+        status = _bdna.bdna_model_generate(
+            self._ptr, tokenizer._ptr, prompt, len(prompt_ids),
+            ctypes.byref(generation), generated, generation.max_new_tokens,
+            ctypes.byref(count)
+        )
+        if status != 0:
+            raise RuntimeError("Failed to generate model tokens")
+        return list(generated[:count.value])
+
+    def get_logits(self):
+        logits = (c_float * self.config.vocabulary_size)()
+        status = _bdna.bdna_model_get_logits(
+            self._ptr, logits, self.config.vocabulary_size
+        )
+        if status != 0:
+            raise RuntimeError("Failed to retrieve model logits")
+        return list(logits)
+
+    def close(self):
+        if getattr(self, "_ptr", None):
+            _bdna.bdna_model_destroy(self._ptr)
+            self._ptr = None
+
+    def __del__(self):
+        self.close()
+
+class NativeTokenizer:
+    def __init__(self, vocab_path):
+        if not _bdna:
+            raise RuntimeError("BDNA shared library is unavailable")
+        self._ptr = _bdna.bdna_model_tokenizer_load(os.fsencode(vocab_path))
+        if not self._ptr:
+            raise RuntimeError("Failed to load tokenizer vocabulary")
+
+    @classmethod
+    def byte_level(cls):
+        if not _bdna:
+            raise RuntimeError("BDNA shared library is unavailable")
+        instance = cls.__new__(cls)
+        instance._ptr = _bdna.bdna_model_tokenizer_byte_level_create()
+        if not instance._ptr:
+            raise RuntimeError("Failed to create byte-level tokenizer")
+        return instance
+
+    def encode(self, text, capacity=4096):
+        output = (c_int * capacity)()
+        count = c_size_t()
+        status = _bdna.bdna_model_tokenizer_encode(
+            self._ptr, text.encode("utf-8"), output, capacity,
+            ctypes.byref(count)
+        )
+        if status != 0:
+            raise RuntimeError("Failed to encode tokenizer text")
+        return list(output[:count.value])
+
+    def decode(self, token_ids):
+        data = (c_int * len(token_ids))(*token_ids)
+        output = c_void_p()
+        status = _bdna.bdna_model_tokenizer_decode(
+            self._ptr, data, len(token_ids), ctypes.byref(output)
+        )
+        if status != 0:
+            raise RuntimeError("Failed to decode tokenizer IDs")
+        try:
+            return ctypes.string_at(output).decode("utf-8")
+        finally:
+            _bdna.bdna_model_string_free(output)
+
+    def decode_bytes(self, token_ids):
+        data = (c_int * len(token_ids))(*token_ids)
+        output = c_void_p()
+        output_size = c_size_t()
+        status = _bdna.bdna_model_tokenizer_decode_bytes(
+            self._ptr, data, len(token_ids),
+            ctypes.byref(output), ctypes.byref(output_size)
+        )
+        if status != 0:
+            raise RuntimeError("Failed to decode byte-level token IDs")
+        try:
+            return ctypes.string_at(output, output_size.value)
+        finally:
+            _bdna.bdna_model_string_free(output)
+
+    def close(self):
+        if getattr(self, "_ptr", None):
+            _bdna.bdna_model_tokenizer_destroy(self._ptr)
+            self._ptr = None
+
+    def __del__(self):
+        self.close()
+
+__all__ = ["Tensor", "Graph", "Value", "BDNAAllocator", "init_runtime", "shutdown_runtime", "set_backend", "SGD", "Adam", "AMPScaler", "init_process_group", "DistributedDataParallel", "BoundingBox", "Tracker", "KMeans", "KNeighborsClassifier", "GradientBoostingClassifier", "IsolationForest", "Dataset", "DataLoader", "ModelConfig", "GenerationConfig", "NativeModel", "NativeTokenizer"]

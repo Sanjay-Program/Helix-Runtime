@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdint.h>
 
 /* stb_image single-file loader - embedded simplified version */
 /* For production, link against libpng/libjpeg or use stb_image.h */
@@ -61,13 +62,27 @@ void bdna_cv_resize(const bdna_tensor_t* src, bdna_tensor_t* dst, int out_h, int
 
 /* Gaussian blur with separable kernel */
 void bdna_cv_gaussian_blur(const bdna_tensor_t* src, bdna_tensor_t* dst, int ksize, float sigma) {
-    if (!src || !dst) return;
+    if (!src || !dst || ksize < 1 || sigma <= 0.0f) return;
     int h = (int)src->shape[0], w = (int)src->shape[1];
     int channels = (src->ndim == 3) ? (int)src->shape[2] : 1;
+    if (h <= 0 || w <= 0 || channels <= 0) return;
 
     /* Generate 1D Gaussian kernel */
     int r = ksize / 2;
-    float* kernel = (float*)alloca(ksize * sizeof(float));
+    if ((size_t)ksize > SIZE_MAX / sizeof(float)) return;
+    float* kernel = (float*)malloc((size_t)ksize * sizeof(float));
+    if (!kernel) return;
+    if ((size_t)h > SIZE_MAX / (size_t)w ||
+        (size_t)h * (size_t)w > SIZE_MAX / (size_t)channels) {
+        free(kernel);
+        return;
+    }
+    size_t pixel_count = (size_t)h * (size_t)w * (size_t)channels;
+    float* tmp = (float*)malloc(pixel_count * sizeof(float));
+    if (!tmp) {
+        free(kernel);
+        return;
+    }
     float sum = 0.0f;
     for (int i = 0; i < ksize; i++) {
         float x = (float)(i - r);
@@ -78,7 +93,6 @@ void bdna_cv_gaussian_blur(const bdna_tensor_t* src, bdna_tensor_t* dst, int ksi
 
     const float* s = (const float*)src->data;
     float* d = (float*)dst->data;
-    float* tmp = (float*)alloca(h * w * channels * sizeof(float));
 
     /* Horizontal pass */
     for (int y = 0; y < h; y++) {
@@ -108,6 +122,8 @@ void bdna_cv_gaussian_blur(const bdna_tensor_t* src, bdna_tensor_t* dst, int ksi
             }
         }
     }
+    free(tmp);
+    free(kernel);
 }
 
 /* Sobel edge detection */

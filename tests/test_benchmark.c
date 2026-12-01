@@ -26,6 +26,8 @@ int main() {
     
     // 1. Load Data
     FILE* f = fopen("../weather_data.csv", "r");
+    if (!f) f = fopen("weather_data.csv", "r");
+    if (!f) f = fopen("data/weather_data.csv", "r");
     if (!f) {
         printf("Error: Please run python3 generate_data.py first to create weather_data.csv\n");
         return 1;
