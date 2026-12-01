@@ -1,0 +1,77 @@
+{
+  "description": "Existing benchmark executable baseline before competitive benchmark changes",
+  "model": "holland202/tiny-stories-1m@c98f8cbf60000d9127ae351370ecabf0d9b0e0e2",
+  "weight_sha256": "c911bfa713a5597133170789a8029b73eba354f9bf5d4175a0d32666d5c28c16",
+  "runs": [
+    {
+      "run_id": "16_bytes",
+      "timestamp_epoch": 1796094728.196909,
+      "prompt_bytes": 16,
+      "generated_tokens": 32,
+      "command": [
+        "/home/sanjay/.cache/helix-build-phase3/bench_external_model",
+        "/home/sanjay/.cache/helix-tinystories/model.safetensors",
+        "xxxxxxxxxxxxxxxx",
+        "32"
+      ],
+      "returncode": 0,
+      "stdout": "model load (warm file cache) median=0.007218 s mean=0.007250 s stddev=0.000205 s\ntokenizer_init=0.000001 s\nmodel=tiny-stories-1m precision=F32 threads=1 prompt_bytes=16 context=256 decode_tokens=32 memory_budget=32 MiB\nprefill median=0.004875 s mean=0.004719 s stddev=0.000306 s\nprefill_tokens_per_second=3282.30\nprompt-to-first-token median=0.004465 s mean=0.004594 s stddev=0.000568 s\nsingle-token decode median=0.000194 s mean=0.000199 s stddev=0.000016 s\ndecode_tokens_per_second=5153.15\nprocess_peak_rss_kib=13528\n"
+    },
+    {
+      "run_id": "64_bytes",
+      "timestamp_epoch": 1796094728.4072454,
+      "prompt_bytes": 64,
+      "generated_tokens": 32,
+      "command": [
+        "/home/sanjay/.cache/helix-build-phase3/bench_external_model",
+        "/home/sanjay/.cache/helix-tinystories/model.safetensors",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "32"
+      ],
+      "returncode": 0,
+      "stdout": "model load (warm file cache) median=0.005929 s mean=0.006112 s stddev=0.000659 s\ntokenizer_init=0.000000 s\nmodel=tiny-stories-1m precision=F32 threads=1 prompt_bytes=64 context=256 decode_tokens=32 memory_budget=32 MiB\nprefill median=0.014999 s mean=0.015192 s stddev=0.001282 s\nprefill_tokens_per_second=4266.92\nprompt-to-first-token median=0.013260 s mean=0.013443 s stddev=0.001249 s\nsingle-token decode median=0.000208 s mean=0.000227 s stddev=0.000042 s\ndecode_tokens_per_second=4799.69\nprocess_peak_rss_kib=13528\n"
+    },
+    {
+      "run_id": "128_bytes",
+      "timestamp_epoch": 1796094728.8345823,
+      "prompt_bytes": 128,
+      "generated_tokens": 32,
+      "command": [
+        "/home/sanjay/.cache/helix-build-phase3/bench_external_model",
+        "/home/sanjay/.cache/helix-tinystories/model.safetensors",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "32"
+      ],
+      "returncode": 0,
+      "stdout": "model load (warm file cache) median=0.004989 s mean=0.005039 s stddev=0.000295 s\ntokenizer_init=0.000000 s\nmodel=tiny-stories-1m precision=F32 threads=1 prompt_bytes=128 context=256 decode_tokens=32 memory_budget=32 MiB\nprefill median=0.027866 s mean=0.027910 s stddev=0.000511 s\nprefill_tokens_per_second=4593.33\nprompt-to-first-token median=0.027323 s mean=0.027538 s stddev=0.000777 s\nsingle-token decode median=0.000228 s mean=0.000244 s stddev=0.000036 s\ndecode_tokens_per_second=4376.85\nprocess_peak_rss_kib=13528\n"
+    },
+    {
+      "run_id": "192_bytes",
+      "timestamp_epoch": 1796094729.5737352,
+      "prompt_bytes": 192,
+      "generated_tokens": 32,
+      "command": [
+        "/home/sanjay/.cache/helix-build-phase3/bench_external_model",
+        "/home/sanjay/.cache/helix-tinystories/model.safetensors",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "32"
+      ],
+      "returncode": 0,
+      "stdout": "model load (warm file cache) median=0.005169 s mean=0.005133 s stddev=0.000214 s\ntokenizer_init=0.000000 s\nmodel=tiny-stories-1m precision=F32 threads=1 prompt_bytes=192 context=256 decode_tokens=32 memory_budget=32 MiB\nprefill median=0.042507 s mean=0.042781 s stddev=0.000943 s\nprefill_tokens_per_second=4516.86\nprompt-to-first-token median=0.044086 s mean=0.043947 s stddev=0.001160 s\nsingle-token decode median=0.000263 s mean=0.000279 s stddev=0.000038 s\ndecode_tokens_per_second=3802.35\nprocess_peak_rss_kib=13528\n"
+    },
+    {
+      "run_id": "255_bytes",
+      "timestamp_epoch": 1796094730.6934445,
+      "prompt_bytes": 255,
+      "generated_tokens": 1,
+      "command": [
+        "/home/sanjay/.cache/helix-build-phase3/bench_external_model",
+        "/home/sanjay/.cache/helix-tinystories/model.safetensors",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "model load (warm file cache) median=0.004947 s mean=0.005202 s stddev=0.000427 s\ntokenizer_init=0.000000 s\nmodel=tiny-stories-1m precision=F32 threads=1 prompt_bytes=255 context=256 decode_tokens=1 memory_budget=32 MiB\nprefill median=0.064560 s mean=0.065882 s stddev=0.005083 s\nprefill_tokens_per_second=3949.81\nprompt-to-first-token median=0.064287 s mean=0.063222 s stddev=0.002637 s\nsingle-token decode median=0.000307 s mean=0.000311 s stddev=0.000041 s\ndecode_tokens_per_second=3255.83\nprocess_peak_rss_kib=13528\n"
+    }
+  ]
+}

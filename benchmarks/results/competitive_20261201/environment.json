@@ -1,0 +1,575 @@
+{
+  "timestamp_local": "2026-12-01T08:42:45+0530",
+  "os": {
+    "platform": "Linux-7.3.4-100.fc43.x86_64-x86_64-with-glibc2.44",
+    "kernel": "7.3.4-100.fc43.x86_64",
+    "machine": "x86_64",
+    "os_release": "NAME=\"Freedesktop SDK\"\nVERSION=\"26.08 (Flatpak runtime)\"\nVERSION_ID=26.08\nID=org.freedesktop.platform\nPRETTY_NAME=\"Freedesktop SDK 26.08 (Flatpak runtime)\"\nBUG_REPORT_URL=https://gitlab.com/freedesktop-sdk/freedesktop-sdk/issues"
+  },
+  "cpu": {
+    "model": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+    "flags": "fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb cat_l2 cdp_l2 ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb intel_pt avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid movdiri movdir64b fsrm avx512_vp2intersect md_clear ibt flush_l1d arch_capabilities",
+    "logical_cpus": 8,
+    "physical_cores": 4,
+    "cpuinfo_excerpt": [
+      "processor\t: 0",
+      "model name\t: 11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "cpu MHz\t\t: 1612.883",
+      "processor\t: 1",
+      "model name\t: 11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "cpu MHz\t\t: 1284.788",
+      "processor\t: 2",
+      "model name\t: 11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "cpu MHz\t\t: 2000.020",
+      "processor\t: 3",
+      "model name\t: 11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "cpu MHz\t\t: 591.455",
+      "processor\t: 4",
+      "model name\t: 11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "cpu MHz\t\t: 2000.000",
+      "processor\t: 5",
+      "model name\t: 11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "cpu MHz\t\t: 1999.871",
+      "processor\t: 6",
+      "model name\t: 11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "cpu MHz\t\t: 565.884",
+      "processor\t: 7",
+      "model name\t: 11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "cpu MHz\t\t: 1663.605"
+    ]
+  },
+  "memory": {
+    "meminfo": "MemTotal:        7751104 kB\nMemFree:          246168 kB\nMemAvailable:    1835224 kB\nBuffers:             564 kB\nCached:          2071756 kB\nSwapCached:         8156 kB\nActive:          2047624 kB\nInactive:        3126284 kB\nActive(anon):    1594252 kB\nInactive(anon):  1872272 kB\nActive(file):     453372 kB\nInactive(file):  1254012 kB\nUnevictable:       52708 kB\nMlocked:            6024 kB\nSwapTotal:       7750652 kB\nSwapFree:        3780192 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               284 kB\nWriteback:             0 kB\nAnonPages:       3152268 kB\nMapped:           579792 kB\nShmem:            359468 kB\nKReclaimable:     215720 kB\nSlab:             518680 kB\nSReclaimable:     215720 kB\nSUnreclaim:       302960 kB\nKernelStack:       31296 kB\nPageTables:       105592 kB\nSecPageTables:      2056 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    11626204 kB\nCommitted_AS:   33142492 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:      113160 kB\nVmallocChunk:          0 kB\nPercpu:            11360 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:         0 kB\nShmemHugePages:    30720 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nCmaTotal:              0 kB\nCmaFree:               0 kB\nUnaccepted:            0 kB\nBalloon:               0 kB\nGPUActive:             0 kB\nGPUReclaim:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      250784 kB\nDirectMap2M:     5675008 kB\nDirectMap1G:     2097152 kB",
+    "swaps": "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/dev/zram0                              partition\t7750652\t\t3970460\t\t100",
+    "zram": [
+      {
+        "path": "/sys/block/zram0",
+        "value": [
+          "uevent",
+          "ext_range",
+          "mm_stat",
+          "range",
+          "partscan",
+          "recompress",
+          "backing_dev",
+          "alignment_offset",
+          "diskseq",
+          "writeback_limit_enable",
+          "power",
+          "reset",
+          "mem_limit",
+          "algorithm_params",
+          "comp_algorithm",
+          "dev",
+          "holders",
+          "bd_stat",
+          "compressed_writeback",
+          "ro",
+          "mem_used_max",
+          "stat",
+          "events_poll_msecs",
+          "writeback",
+          "writeback_limit",
+          "events_async",
+          "compact",
+          "queue",
+          "size",
+          "disksize",
+          "integrity",
+          "discard_alignment",
+          "subsystem",
+          "trace",
+          "io_stat",
+          "recomp_algorithm",
+          "capability",
+          "bdi",
+          "hidden",
+          "debug_stat",
+          "removable",
+          "idle",
+          "initstate",
+          "events",
+          "inflight",
+          "writeback_batch_size",
+          "slaves"
+        ]
+      }
+    ]
+  },
+  "frequency_governor": [
+    {
+      "path": "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor",
+      "value": "powersave"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu1/cpufreq/scaling_governor",
+      "value": "powersave"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu2/cpufreq/scaling_governor",
+      "value": "powersave"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu3/cpufreq/scaling_governor",
+      "value": "powersave"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu4/cpufreq/scaling_governor",
+      "value": "powersave"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu5/cpufreq/scaling_governor",
+      "value": "powersave"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu6/cpufreq/scaling_governor",
+      "value": "powersave"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu7/cpufreq/scaling_governor",
+      "value": "powersave"
+    }
+  ],
+  "cache_sizes": [
+    {
+      "path": "/sys/devices/system/cpu/cpu0/cache/index0/size",
+      "value": "48K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu0/cache/index1/size",
+      "value": "32K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu0/cache/index2/size",
+      "value": "1280K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu0/cache/index3/size",
+      "value": "8192K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu1/cache/index0/size",
+      "value": "48K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu1/cache/index1/size",
+      "value": "32K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu1/cache/index2/size",
+      "value": "1280K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu1/cache/index3/size",
+      "value": "8192K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu2/cache/index0/size",
+      "value": "48K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu2/cache/index1/size",
+      "value": "32K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu2/cache/index2/size",
+      "value": "1280K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu2/cache/index3/size",
+      "value": "8192K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu3/cache/index0/size",
+      "value": "48K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu3/cache/index1/size",
+      "value": "32K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu3/cache/index2/size",
+      "value": "1280K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu3/cache/index3/size",
+      "value": "8192K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu4/cache/index0/size",
+      "value": "48K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu4/cache/index1/size",
+      "value": "32K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu4/cache/index2/size",
+      "value": "1280K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu4/cache/index3/size",
+      "value": "8192K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu5/cache/index0/size",
+      "value": "48K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu5/cache/index1/size",
+      "value": "32K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu5/cache/index2/size",
+      "value": "1280K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu5/cache/index3/size",
+      "value": "8192K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu6/cache/index0/size",
+      "value": "48K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu6/cache/index1/size",
+      "value": "32K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu6/cache/index2/size",
+      "value": "1280K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu6/cache/index3/size",
+      "value": "8192K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu7/cache/index0/size",
+      "value": "48K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu7/cache/index1/size",
+      "value": "32K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu7/cache/index2/size",
+      "value": "1280K"
+    },
+    {
+      "path": "/sys/devices/system/cpu/cpu7/cache/index3/size",
+      "value": "8192K"
+    }
+  ],
+  "numa": [
+    {
+      "path": "/sys/devices/system/node/node0",
+      "value": [
+        "memory32",
+        "memory60",
+        "memory3",
+        "uevent",
+        "distance",
+        "memory50",
+        "memory79",
+        "memory12",
+        "memory40",
+        "memory69",
+        "memory59",
+        "memory1",
+        "cpu7",
+        "memory_failure",
+        "memory49",
+        "memory77",
+        "memory10",
+        "memory39",
+        "memory67",
+        "memory57",
+        "cpu5",
+        "memory47",
+        "memory75",
+        "memory37",
+        "memory65",
+        "memory8",
+        "power",
+        "memory55",
+        "cpu3",
+        "memory45",
+        "memory73",
+        "memory35",
+        "memory63",
+        "memory6",
+        "memory53",
+        "cpu1",
+        "memory43",
+        "memory71",
+        "memory33",
+        "memory61",
+        "memory4",
+        "numastat",
+        "memory51",
+        "x86",
+        "memory13",
+        "memory41",
+        "vmstat",
+        "memory2",
+        "reclaim",
+        "compact",
+        "memory78",
+        "memory11",
+        "memory68",
+        "hugepages",
+        "memory58",
+        "memory0",
+        "subsystem",
+        "cpu6",
+        "memory48",
+        "memory76",
+        "memory38",
+        "memory66",
+        "memory9",
+        "memory56",
+        "cpu4",
+        "memory46",
+        "memory74",
+        "memory36",
+        "memory64",
+        "memory7",
+        "memory54",
+        "cpu2",
+        "memory44",
+        "memory72",
+        "meminfo",
+        "cpulist",
+        "memory34",
+        "memory62",
+        "memory5",
+        "memory52",
+        "memory14",
+        "cpu0",
+        "memory42",
+        "cpumap",
+        "memory70"
+      ]
+    }
+  ],
+  "temperatures": [
+    {
+      "path": "/sys/class/thermal/thermal_zone0/temp",
+      "value": "47000"
+    },
+    {
+      "path": "/sys/class/thermal/thermal_zone1/temp",
+      "value": "42050"
+    },
+    {
+      "path": "/sys/class/thermal/thermal_zone2/temp",
+      "value": "20000"
+    },
+    {
+      "path": "/sys/class/thermal/thermal_zone3/temp",
+      "value": "45000"
+    },
+    {
+      "path": "/sys/class/thermal/thermal_zone4/temp",
+      "value": "45000"
+    }
+  ],
+  "power": [
+    {
+      "path": "/sys/class/powercap/intel-rapl:0",
+      "value": [
+        "uevent",
+        "energy_uj",
+        "intel-rapl:0:0",
+        "enabled",
+        "constraint_1_max_power_uw",
+        "constraint_2_time_window_us",
+        "power",
+        "device",
+        "constraint_2_power_limit_uw",
+        "constraint_1_time_window_us",
+        "constraint_2_max_power_uw",
+        "constraint_2_name",
+        "constraint_1_power_limit_uw",
+        "intel-rapl:0:1",
+        "constraint_0_time_window_us",
+        "subsystem",
+        "constraint_1_name",
+        "constraint_0_power_limit_uw",
+        "constraint_0_name",
+        "name",
+        "constraint_0_max_power_uw",
+        "max_energy_range_uj"
+      ]
+    },
+    {
+      "path": "/sys/class/powercap/intel-rapl:0:0",
+      "value": [
+        "uevent",
+        "energy_uj",
+        "enabled",
+        "power",
+        "device",
+        "constraint_0_time_window_us",
+        "subsystem",
+        "constraint_0_power_limit_uw",
+        "constraint_0_name",
+        "name",
+        "constraint_0_max_power_uw",
+        "max_energy_range_uj"
+      ]
+    },
+    {
+      "path": "/sys/class/powercap/intel-rapl:0:1",
+      "value": [
+        "uevent",
+        "energy_uj",
+        "enabled",
+        "power",
+        "device",
+        "constraint_0_time_window_us",
+        "subsystem",
+        "constraint_0_power_limit_uw",
+        "constraint_0_name",
+        "name",
+        "constraint_0_max_power_uw",
+        "max_energy_range_uj"
+      ]
+    }
+  ],
+  "gpu": {
+    "nvidia_smi": {
+      "command": [
+        "nvidia-smi",
+        "-q"
+      ],
+      "unavailable": "[Errno 2] No such file or directory: 'nvidia-smi'"
+    },
+    "vulkaninfo": {
+      "command": [
+        "vulkaninfo",
+        "--summary"
+      ],
+      "unavailable": "[Errno 2] No such file or directory: 'vulkaninfo'"
+    },
+    "lspci": {
+      "command": [
+        "lspci",
+        "-nnk"
+      ],
+      "returncode": 0,
+      "output": "0000:00:00.0 Host bridge [0600]: Intel Corporation Tiger Lake-UP3 2 cores Host Bridge/DRAM Registers [8086:9a04] (rev 01)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n0000:00:02.0 VGA compatible controller [0300]: Intel Corporation Tiger Lake-LP GT2 [UHD Graphics G4] [8086:9a78] (rev 01)\n\tDeviceName:  Onboard IGD\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: i915\n0000:00:04.0 Signal processing controller [1180]: Intel Corporation TigerLake-LP Dynamic Tuning Processor Participant [8086:9a03] (rev 01)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: proc_thermal\n0000:00:08.0 System peripheral [0880]: Intel Corporation GNA Scoring Accelerator module [8086:9a11] (rev 01)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n0000:00:0e.0 RAID bus controller [0104]: Intel Corporation Volume Management Device NVMe RAID Controller [8086:9a0b]\n\tSubsystem: Intel Corporation Device [8086:0000]\n\tKernel driver in use: vmd\n0000:00:14.0 USB controller [0c03]: Intel Corporation 500 Series Chipset Family On-Package USB 3.2 Gen 2x1 (10 Gbs) xHCI Host Controller [8086:a0ed] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: xhci_hcd\n0000:00:14.2 RAM memory [0500]: Intel Corporation 500 Series Chipset Family On-Package Shared SRAM [8086:a0ef] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n0000:00:15.0 Serial bus controller [0c80]: Intel Corporation 500 Series Chipset Family On-Package I2C Controller #0 [8086:a0e8] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: intel-lpss\n0000:00:15.1 Serial bus controller [0c80]: Intel Corporation 500 Series Chipset Family On-Package I2C Controller #1 [8086:a0e9] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: intel-lpss\n0000:00:16.0 Communication controller [0780]: Intel Corporation 500 Series Chipset Family On-Package CSME HECI #1 [8086:a0e0] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: mei_me\n0000:00:1c.0 PCI bridge [0604]: Intel Corporation 500 Series Chipset Family On-Package PCI Express Root Port #8 [8086:a0bf] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: pcieport\n0000:00:1d.0 System peripheral [0880]: Intel Corporation RST VMD Managed Controller [8086:09ab]\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n0000:00:1f.0 ISA bridge [0601]: Intel Corporation 500 Series Chipset Family On-Package eSPI Controller [8086:a082] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n0000:00:1f.3 Multimedia audio controller [0401]: Intel Corporation 500 Series Chipset Family On-Package High Definition Audio (HD Audio) [8086:a0c8] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: sof-audio-pci-intel-tgl\n0000:00:1f.4 SMBus [0c05]: Intel Corporation 500 Series Chipset Family On-Package System Management Bus (SMBus) [8086:a0a3] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: i801_smbus\n0000:00:1f.5 Serial bus controller [0c80]: Intel Corporation 500 Series Chipset Family On-Package SPI (flash) Controller [8086:a0a4] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: intel-spi\n0000:01:00.0 Network controller [0280]: Realtek Semiconductor Co., Ltd. RTL8822CE 802.11ac PCIe Wireless Network Adapter [10ec:c822]\n\tDeviceName: Realtek Wireless LAN + BT\n\tSubsystem: Hewlett-Packard Company Device [103c:85f7]\n\tKernel driver in use: rtw88_8822ce\n10000:e0:1d.0 PCI bridge [0604]: Intel Corporation 500 Series Chipset Family On-Package PCI Express Root Port #9 [8086:a0b0] (rev 20)\n\tSubsystem: Hewlett-Packard Company Device [103c:87fe]\n\tKernel driver in use: pcieport\n10000:e1:00.0 Non-Volatile memory controller [0108]: Samsung Electronics Co Ltd NVMe SSD Controller 980 (DRAM-less) [144d:a809]\n\tSubsystem: Samsung Electronics Co Ltd Device [144d:a801]\n\tKernel driver in use: nvme"
+    },
+    "drm_devices": [
+      {
+        "path": "/sys/class/drm/card1",
+        "device": "0x8086",
+        "device_id": "0x9a78",
+        "driver": "i915"
+      },
+      {
+        "path": "/sys/class/drm/card1-DP-1",
+        "device": null,
+        "device_id": null,
+        "driver": null
+      },
+      {
+        "path": "/sys/class/drm/card1-DP-2",
+        "device": null,
+        "device_id": null,
+        "driver": null
+      },
+      {
+        "path": "/sys/class/drm/card1-DP-3",
+        "device": null,
+        "device_id": null,
+        "driver": null
+      },
+      {
+        "path": "/sys/class/drm/card1-DP-4",
+        "device": null,
+        "device_id": null,
+        "driver": null
+      },
+      {
+        "path": "/sys/class/drm/card1-HDMI-A-1",
+        "device": null,
+        "device_id": null,
+        "driver": null
+      },
+      {
+        "path": "/sys/class/drm/card1-eDP-1",
+        "device": null,
+        "device_id": null,
+        "driver": null
+      }
+    ]
+  },
+  "tool_versions": [
+    {
+      "command": [
+        "gcc",
+        "--version"
+      ],
+      "returncode": 0,
+      "output": "gcc (GCC) 16.2.0\nCopyright (C) 2026 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE."
+    },
+    {
+      "command": [
+        "cmake",
+        "--version"
+      ],
+      "returncode": 0,
+      "output": "cmake version 4.4.4\n\nCMake suite maintained and supported by Kitware (kitware.com/cmake)."
+    },
+    {
+      "command": [
+        "python3",
+        "--version"
+      ],
+      "returncode": 0,
+      "output": "Python 3.14.9"
+    }
+  ],
+  "build": {
+    "cache_flags": {
+      "BDNA_TINYSTORIES_MODEL": "/home/sanjay/.cache/helix-tinystories/model.safetensors",
+      "BDNA_TINYSTORIES_REFERENCE_DIR": "/home/sanjay/.cache/helix-tinystories",
+      "CMAKE_BUILD_TYPE": "Release",
+      "CMAKE_C_COMPILER": "/usr/bin/cc",
+      "CMAKE_C_FLAGS": "",
+      "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG"
+    },
+    "checkpoint_sha256": {
+      "command": [
+        "sha256sum",
+        "/home/sanjay/.cache/helix-tinystories/model.safetensors"
+      ],
+      "returncode": 0,
+      "output": "c911bfa713a5597133170789a8029b73eba354f9bf5d4175a0d32666d5c28c16  /home/sanjay/.cache/helix-tinystories/model.safetensors"
+    }
+  },
+  "runtimes": {
+    "llama-bench": null,
+    "llama-cli": null,
+    "llama-server": null,
+    "onnxruntime_perf_test": null,
+    "benchmark_model": null,
+    "genai_config_builder": null,
+    "ov_infer": null,
+    "vllm": null,
+    "perf": "/usr/bin/perf",
+    "taskset": "/usr/bin/taskset",
+    "numactl": null,
+    "python_modules": {
+      "returncode": 0,
+      "output": "{\"torch\": true, \"transformers\": true, \"safetensors\": true, \"onnx\": false, \"onnxruntime\": false, \"onnxruntime_genai\": false, \"vllm\": false, \"openvino\": false, \"optimum\": false}"
+    },
+    "torch_details": {
+      "version": "2.15.0+cpu",
+      "threads": 4,
+      "interop_threads": 4,
+      "mkldnn": true
+    }
+  }
+}

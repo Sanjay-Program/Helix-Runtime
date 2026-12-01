@@ -106,3 +106,12 @@ Release build matter; results cannot be generalized to cold loads, other CPUs,
 portable binaries, other models, or low-power energy consumption. The adapter
 does not validate GGUF, Llama, quantization, batching, multilingual quality, or
 production-serving behavior.
+
+## Competitive benchmark follow-up
+
+The measurements above are preserved as the original TinyStories baseline.
+The later, repeated BDNA/PyTorch comparison uses an expanded benchmark harness,
+records end-to-end fixed-decode timing, and retains per-run raw samples. See
+[the competitive comparison](COMPETITIVE_COMPARISON.md) and its
+[methodology](BENCHMARK_METHODOLOGY.md); do not substitute the older baseline
+numbers for that separate campaign.

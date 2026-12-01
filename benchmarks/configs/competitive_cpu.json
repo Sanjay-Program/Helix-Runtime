@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "tinystories-f32-cpu-20261201",
+  "track": "A - existing TinyStories checkpoint",
+  "model": {
+    "repository": "holland202/tiny-stories-1m",
+    "revision": "c98f8cbf60000d9127ae351370ecabf0d9b0e0e2",
+    "sha256": "c911bfa713a5597133170789a8029b73eba354f9bf5d4175a0d32666d5c28c16",
+    "architecture": "tinystories-byte-gpt-v1",
+    "parameters": 1018624,
+    "precision": "F32",
+    "context_tokens": 256,
+    "tokenizer": "identity UTF-8 bytes",
+    "weight_file_bytes": 4078168
+  },
+  "prompt_matrix": {
+    "byte_lengths": [16, 64, 128, 192, 255],
+    "prompt_dataset": "repeated ASCII x (byte 0x78)",
+    "decode_steps": 32,
+    "context_boundary_decode_steps": 1
+  },
+  "generation_matrix": {
+    "prompt_bytes": 16,
+    "decode_steps": [1, 16, 32, 64, 128],
+    "semantics": "cached decode calls after the first greedy token is selected from prompt logits"
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "mode": "greedy",
+    "seed": 42,
+    "eos_stopping": false
+  },
+  "measurement": {
+    "warmup_iterations": 5,
+    "measured_repetitions": 10,
+    "load_warmup_iterations": 5,
+    "load_measured_repetitions": 10,
+    "filesystem_cache": "warm; cold-cache tests not run",
+    "summary_statistics": [
+      "median",
+      "mean",
+      "population standard deviation",
+      "nearest-rank p90",
+      "nearest-rank p95",
+      "nearest-rank p99"
+    ]
+  },
+  "thread_counts": [1, 2, 4, 8],
+  "memory_budget_bytes": 33554432,
+  "benchmark_mode": "single-request, CPU inference, no EOS stopping",
+  "runtime_versions": {
+    "bdna": "native C, Release",
+    "pytorch": "2.15.0+cpu",
+    "gcc": "16.2.0",
+    "cmake": "4.4.4",
+    "python": "3.14.9"
+  },
+  "native_build_flags": [
+    "-O3",
+    "-fPIC",
+    "-ffast-math",
+    "-march=native",
+    "-funroll-loops",
+    "-fomit-frame-pointer"
+  ],
+  "host_inventory": "../results/competitive_20261201/environment.json",
+  "raw_results": "../results/competitive_20261201/"
+}
