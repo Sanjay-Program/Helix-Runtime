@@ -1,51 +1,25 @@
 # BDNA
 
-BDNA is an experimental, lightweight native C runtime for neural-network and
-language-model inference. It gives you direct control over tensors, graphs,
-memory, CPU kernels, and KV-cache execution.
+**Experimental native C17 runtime for CPU neural-network and transformer inference.**
 
-- **Native C17.** No Python, no JIT, no framework dependency.
-- **CPU first.** Scalar fallback with runtime-dispatched AVX2/FMA and NEON.
-- **Narrow but verified.** Two pretrained checkpoints are checked against
-  pinned reference implementations.
-- **Honest.** This is not a production serving engine. See
-  [Known limitations](#known-limitations).
+Direct control over tensors, compute graphs, aligned memory, runtime-dispatched
+SIMD kernels (AVX2/FMA, AVX-512 model GEMV, NEON, scalar fallback), strict
+Safetensors/BDM1/BDQ8 model loading, and KV-cache autoregressive decoding —
+with zero framework dependencies.
 
 [![Build and test](https://github.com/Sanjay-Program/Helix-Runtime/actions/workflows/ci.yml/badge.svg)](https://github.com/Sanjay-Program/Helix-Runtime/actions/workflows/ci.yml)
+[![Release validation](https://github.com/Sanjay-Program/Helix-Runtime/actions/workflows/release-validation.yml/badge.svg)](https://github.com/Sanjay-Program/Helix-Runtime/actions/workflows/release-validation.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Status:** experimental. BDNA is suitable for research, learning, and
-experiments with native inference engineering. Do not use it for production
-serving, security boundaries, or arbitrary model compatibility.
+> **Status (`v0.1.0-experimental`):** Research and systems-engineering runtime.
+> Reference-verified on two exact pretrained checkpoints (`TinyStories` byte-GPT
+> and `SmolLM-135M` Llama). Not a production serving engine; see
+> [Known limitations](#known-limitations).
 
----
-
-## Table of contents
-
-1. [What BDNA does](#what-bdna-does)
-2. [Why BDNA exists](#why-bdna-exists)
-3. [Project status](#project-status)
-4. [Feature overview](#feature-overview)
-5. [Architecture](#architecture)
-6. [Supported operations](#supported-operations)
-7. [Supported model formats](#supported-model-formats)
-8. [Hardware backends](#hardware-backends)
-9. [Installation](#installation)
-10. [Build from source](#build-from-source)
-11. [First inference example](#first-inference-example)
-12. [Python integration](#python-integration)
-13. [Benchmark methodology](#benchmark-methodology)
-14. [Measured performance](#measured-performance)
-15. [Correctness and parity](#correctness-and-parity)
-16. [Repository layout](#repository-layout)
-17. [Documentation](#documentation)
-18. [Testing](#testing)
-19. [Troubleshooting](#troubleshooting)
-20. [Known limitations](#known-limitations)
-21. [Roadmap](#roadmap)
-22. [Contributing](#contributing)
-23. [Security](#security)
-24. [License](#license)
-25. [Citation](#citation)
+[Architecture](#architecture) · [Build](#build-from-source) ·
+[Quickstart](#first-inference-example) · [Python](#python-integration) ·
+[Benchmarks](#measured-performance) · [Parity](#correctness-and-parity) ·
+[Docs](#documentation) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 ---
 
@@ -126,6 +100,17 @@ flowchart TD
     SIMD --> AVX2["AVX2/FMA kernels\nsrc/simd/simd_avx2.c\nsrc/simd/generated_kernels.c"]
     SIMD --> NEON["NEON kernels\nsrc/simd/simd_neon.c"]
     MODEL --> FILES["BDM1 / Safetensors / BDQ8\nweights outside the repository"]
+```
+
+### Inference & KV-cache execution flow
+
+```mermaid
+flowchart LR
+    LOAD["bdna_native_model_load_safetensors_ex\nStrict header + finite-weight checks"] --> CFG["Model & KV-cache allocation\nF32 or row-wise Q8 weights"]
+    CFG --> PREFILL["bdna_model_prefill\nSerial token-by-token KV fill"]
+    PREFILL --> DECODE["bdna_model_decode / bdna_model_generate\nRMSNorm/LayerNorm -> QKV + RoPE -> Causal/GQA -> MLP"]
+    DECODE -->|"AVX-512 / AVX2 / Scalar GEMV"| LOGITS["Logits & sampling\ngreedy / temp / top-k / top-p"]
+    LOGITS -->|"next token"| DECODE
 ```
 
 Key documents:
@@ -382,7 +367,7 @@ F32 activations and KV cache. See
 | SmolLM F32 logits | 53 logit vectors; max abs error `1.0299683e-4`; top-1 `53/53` |
 | SmolLM tokenizer | 12 fixtures matched pinned Transformers tokenizer |
 | SmolLM Q8 logits | 48/53 top-1 matches; prompt perplexity +7.36%; 16/16 greedy steps |
-| Automated CTest | 13/13 pass in a fresh default Release build (this audit, GCC 15.3.1); 16/16 when the SmolLM fixture is configured (historical run) |
+| Automated CTest | 15/15 pass in fresh default Release builds (GCC 15.3.1 and Clang 21.1.8, including `public_api` and `python_api`); 16/16 when the SmolLM fixture is configured (historical run) |
 
 Details: [Correctness](docs/research/correctness.md),
 [RESULTS.md](docs/benchmarks/RESULTS.md),
@@ -516,7 +501,9 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 Do not open a public issue for an exploitable vulnerability. Never commit API
 tokens, credentials, or model files.
 
-## License
+## License & Attribution
+
+Created and maintained by **Sanjay Murugadoss**.
 
 BDNA is released under the [MIT License](LICENSE). The license was already MIT
 in the repository and is preserved. Pretrained checkpoints used in optional
@@ -535,7 +522,7 @@ See [CITATION.cff](CITATION.cff) for the machine-readable citation entry. A
 short text form:
 
 > Sanjay Murugadoss. *BDNA: An Experimental Native C Runtime for Neural
-> Network Inference.* 2026. Unreleased experimental software.
+> Network Inference.* `v0.1.0-experimental` (2026-12-25).
 > https://github.com/Sanjay-Program/Helix-Runtime
 
 BDNA has not been peer reviewed or published. Do not cite it as a validated
