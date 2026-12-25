@@ -321,25 +321,44 @@ These are **historical measurements on named hosts**. They do not predict
 other hardware, compilers, or builds. Re-run the commands to measure your own
 system.
 
-### TinyStories byte-GPT, F32, 1 thread
+### TinyStories byte-GPT, F32, 1 thread (BDNA vs CPU PyTorch 2.15.0)
 
 Host: Intel Core i3-1125G4, Linux, GCC 16.2.0 Release. Workload: 4.08 MB
-checkpoint, prompts encoded as raw ASCII bytes, greedy decoding, ten
-repetitions after five warm-ups. Source:
+checkpoint (`1,018,624` parameters), prompts encoded as raw ASCII bytes,
+greedy decoding, 10 repetitions after 5 warm-ups. Source:
 [COMPETITIVE_CPU_RESULTS.md](docs/benchmarks/COMPETITIVE_CPU_RESULTS.md) and
 [COMPETITIVE_COMPARISON.md](docs/benchmarks/COMPETITIVE_COMPARISON.md).
 
-| Metric | BDNA (native C) | CPU PyTorch 2.15.0, 1 thread |
-|---|---:|---:|
-| Prefill throughput | 2,393–3,084 byte-tokens/s | 2,237–7,417 byte-tokens/s |
-| Cached decode | 2,291–3,306 steps/s | 193–239 steps/s |
-| Peak process RSS | 17.3–17.7 MiB | 277.8 MiB |
-| Warm model load | 8.00 ms median | 26.06 ms median |
+| Prompt (bytes) | Decode calls | BDNA prefill (tok/s) | PyTorch prefill (tok/s) | BDNA decode (tok/s) | PyTorch decode (tok/s) | Decode ratio | Peak RSS (BDNA / PyTorch) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 16 | 32 | **3,084** | 2,237 | **3,306** | 222 | **14.92x** | **17.32** / 277.78 MiB |
+| 64 | 32 | 3,044 | **5,465** | **3,073** | 227 | **13.56x** | **17.45** / 277.78 MiB |
+| 128 | 32 | 2,823 | **6,442** | **2,668** | 206 | **12.97x** | **17.45** / 277.78 MiB |
+| 192 | 32 | 2,542 | **7,417** | **2,308** | 210 | **10.98x** | **17.45** / 277.78 MiB |
+| 255 | 1 | 2,393 | **7,246** | **2,291** | 193 | **11.87x** | **17.45** / 277.78 MiB |
 
-BDNA was faster at cached decode and used less process memory in this
-comparison. PyTorch was faster at prefill for 64–255-byte prompts. The result
-applies only to this checkpoint, this host, and this measurement session.
-No claim is made about llama.cpp, ONNX Runtime, vLLM, or general performance.
+- **Warm model load:** `8.00 ms` median (BDNA, 90 samples) vs `26.06 ms` median (PyTorch, 10 samples) — `3.26x` faster warm load.
+- **Process footprint:** `17.3–17.7 MiB` vs `277.8 MiB` (`~93.7%` lower process RSS, which includes Python + PyTorch runtime overhead).
+- **Where PyTorch won:** 64–255-byte prefill (`5,465–7,417` vs `2,393–3,044` byte-tokens/s) because BDNA prefill is currently serial token-by-token.
+
+![TinyStories cached decode throughput](docs/benchmarks/assets/tinystories_decode.svg)
+![TinyStories prefill throughput](docs/benchmarks/assets/tinystories_prefill.svg)
+![TinyStories peak process RSS](docs/benchmarks/assets/tinystories_peak_rss.svg)
+
+### Runtime & cost comparison across ML frameworks
+
+The table below compares **runtime footprint and scope** honestly. No
+unmeasured speed claim is made against `llama.cpp`, `ONNX Runtime`, or
+`TensorFlow`.
+
+| Dimension | BDNA (`v0.1.0-experimental`) | PyTorch (CPU) | TensorFlow | `llama.cpp` | ONNX Runtime |
+|---|---|---|---|---|---|
+| Implementation | Native C17 + AVX2/FMA/AVX-512/NEON | Python + C++/ATen | Python + C++ | C/C++ (GGML) | C++ |
+| External runtime deps | `libm`, `pthreads`, `pcre2-8` | Python + `torch` (~278 MiB RSS on TinyStories) | Python + `tensorflow` | Minimal C/C++ | `onnxruntime` |
+| TinyStories F32 (1T) | Measured: 2,291–3,306 decode tok/s, 17.5 MiB RSS | Measured: 193–239 decode tok/s, 277.8 MiB RSS | Not benchmarked | Not tested (checkpoint adapter absent) | Not tested (no ONNX export) |
+| Model formats | BDM1 F32, Safetensors F32, BDQ8 v1 | PyTorch / Safetensors | SavedModel / TFLite | GGUF | ONNX |
+| Quantization | Row-wise Q8 (SmolLM-135M) | TorchAO / dynamic | TFLite INT8/FP16 | K-quants, IQ, Q4–Q8 | INT8 / QDQ |
+| Multi-model / GPU / serving | Experimental (2 verified checkpoints, CPU-only, 1T) | Broad ecosystem, GPU, serving | Broad ecosystem, GPU/TPU | Broad Llama/LLM ecosystem, GPU | Broad ONNX ops, EPs |
 
 ### SmolLM-135M Llama, F32 and Q8, 1 thread
 
