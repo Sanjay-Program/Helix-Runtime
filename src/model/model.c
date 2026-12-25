@@ -3079,17 +3079,17 @@ static bdna_status_t quantize_weight_row(const float* source, size_t columns,
 __attribute__((target("avx512f,avx512bw")))
 static bdna_status_t quantize_weight_row_avx512(
     const float* source, size_t columns, int8_t* destination, float* scale) {
-    const __m512 infinity = _mm512_set1_ps(INFINITY);
+    const __m512i exponent_mask = _mm512_set1_epi32(0x7f800000);
     __m512 maximums = _mm512_setzero_ps();
     size_t i = 0;
     for (; i + 16 <= columns; i += 16) {
         __m512 values = _mm512_loadu_ps(source + i);
-        __m512 absolute = _mm512_castsi512_ps(_mm512_and_si512(
-            _mm512_castps_si512(values), _mm512_set1_epi32(INT32_MAX)));
-        if (_mm512_cmp_ps_mask(values, values, _CMP_ORD_Q) != 0xffff ||
-            _mm512_cmp_ps_mask(absolute, infinity, _CMP_LT_OQ) != 0xffff) {
+        __m512i abs_bits = _mm512_and_si512(
+            _mm512_castps_si512(values), _mm512_set1_epi32(INT32_MAX));
+        if (_mm512_cmpgt_epi32_mask(exponent_mask, abs_bits) != 0xffff) {
             return BDNA_ERR_CORRUPT;
         }
+        __m512 absolute = _mm512_castsi512_ps(abs_bits);
         maximums = _mm512_max_ps(maximums, absolute);
     }
 
@@ -4195,7 +4195,7 @@ static float* logits_forward(bdna_model_t* model, int token_id, size_t position)
             for (int head = 0; head < 4; head++) {
                 const float* q_head = model->state.q + (size_t)head * head_dim;
                 float* out_head = model->state.attn + (size_t)head * head_dim;
-                float max_score = -INFINITY;
+                float max_score = -FLT_MAX;
                 for (size_t past = 0; past <= position; past++) {
                     const float* k_head = model->state.k_cache + cache_offset -
                         position * h + past * h + (size_t)head * head_dim;
@@ -4311,7 +4311,7 @@ static float* logits_forward(bdna_model_t* model, int token_id, size_t position)
             int kv_head = q_head / q_per_kv;
             const float* q_data = model->state.q + (size_t)q_head * kv_dim_head;
             float* out_head = model->state.attn + (size_t)q_head * kv_dim_head;
-            float max_score = -INFINITY;
+            float max_score = -FLT_MAX;
             for (size_t past = 0; past <= position; past++) {
                 const float* k_data = model->state.k_cache +
                     (size_t)layer * model->state.cache_capacity * kv_dim +

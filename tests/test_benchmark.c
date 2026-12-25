@@ -91,6 +91,7 @@ int main() {
     bdna_value_t* w2 = bdna_graph_value(g, (int64_t[]){1, 16}, 2, BDNA_F32, "w2");
     bdna_value_t* b2 = bdna_graph_value(g, (int64_t[]){1}, 1, BDNA_F32, "b2");
     bdna_value_t* out = bdna_graph_linear(g, h1_relu, w2, b2);
+    (void)out;
     
     bdna_graph_set_tensor(x, batch_x);
     bdna_tensor_t* t_w1 = bdna_tensor_create((int64_t[]){16, 4}, 2, BDNA_F32); bdna_tensor_zeros(t_w1); bdna_graph_set_tensor(w1, t_w1);

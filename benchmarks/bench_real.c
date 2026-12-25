@@ -21,8 +21,8 @@ int main() {
     float* B = (float*)malloc(K * N * sizeof(float));
     float* C = (float*)malloc(M * N * sizeof(float));
     
-    for (int i = 0; i < M * K; i++) A[i] = (float)rand() / RAND_MAX;
-    for (int i = 0; i < K * N; i++) B[i] = (float)rand() / RAND_MAX;
+    for (int i = 0; i < M * K; i++) A[i] = (float)((double)rand() / (double)RAND_MAX);
+    for (int i = 0; i < K * N; i++) B[i] = (float)((double)rand() / (double)RAND_MAX);
 
     // Force runtime dispatch detection
     bdna_add_f32(A, A, C, M*K);

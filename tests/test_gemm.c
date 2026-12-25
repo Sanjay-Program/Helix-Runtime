@@ -62,10 +62,14 @@ static void test_gemv_shape(int rows, int cols) {
 
     bdna_gemv_f32(weights, input, actual, rows, cols);
     float error = max_err(actual, expected, rows);
+    int all_finite = 1;
     for (int row = 0; row < rows; row++) {
-        if (!isfinite(actual[row])) error = INFINITY;
+        if (!isfinite(actual[row])) {
+            all_finite = 0;
+            break;
+        }
     }
-    if (!isfinite(error) || error >= 1e-4f) {
+    if (!all_finite || !isfinite(error) || error >= 1e-4f) {
         fprintf(stderr, "GEMV %dx%d max error %.8g exceeds tolerance\n",
                 rows, cols, error);
         free(expected);

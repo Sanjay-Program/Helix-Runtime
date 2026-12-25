@@ -22,6 +22,12 @@ All notable changes to BDNA are recorded in this file. The format follows
 - Added `tests/test_public_api.c` and registered it as the `public_api` CTest
   entry. It covers error strings, version, SIMD detection, aligned
   allocation, tensor metadata, and graph error handling.
+- Added `tests/test_python_api.py` and registered it as the `python_api`
+  CTest entry (when Python 3 is found) for weight-free `ctypes` smoke checks.
+- Fixed duplicate `src/cv/image.c` entry in `CMakeLists.txt`, fixed compiler
+  warnings under GCC/Clang, replaced `INFINITY` uses in `simd_avx2.c` and
+  `model.c` with `-FLT_MAX` / integer-bit finite checks safe under
+  `-ffast-math`, and fixed a relative link in `docs/architecture/cpu_backends.md`.
 
 ## [0.1.0-experimental] — not released
 

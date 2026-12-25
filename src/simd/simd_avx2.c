@@ -6,6 +6,7 @@
 #include "bdna.h"
 #include <string.h>
 #include <math.h>
+#include <float.h>
 #include <stdint.h>
 
 #if defined(__AVX2__) || defined(__AVX__)
@@ -143,7 +144,8 @@ void bdna_relu_f32_avx2(const float* x, float* out, size_t n) {
 }
 
 void bdna_softmax_f32_avx2(const float* x, float* out, int n) {
-    __m256 vmax = _mm256_set1_ps(-INFINITY);
+    if (n <= 0) return;
+    __m256 vmax = _mm256_set1_ps(-FLT_MAX);
     int i = 0;
     for (; i + 8 <= n; i += 8) vmax = _mm256_max_ps(vmax, _mm256_loadu_ps(&x[i]));
     float mv[8]; _mm256_storeu_ps(mv, vmax);

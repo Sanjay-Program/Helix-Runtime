@@ -89,7 +89,6 @@ set(BDNA_CORE_SRC
     src/cv_adv/cv_core.c
     src/math_adv/decomp.c
     src/graphml/tgn.c
-    src/cv/image.c
     src/onnx/onnx_parser.c
     src/pipeline/pipeline.c
     src/pipeline/dataloader.c
@@ -166,6 +165,16 @@ if(BDNA_BUILD_TESTS)
     add_executable(test_public_api tests/test_public_api.c)
     target_link_libraries(test_public_api PRIVATE bdna_static m)
     add_test(NAME public_api COMMAND test_public_api)
+
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME python_api
+            COMMAND ${CMAKE_COMMAND} -E env
+                "BDNA_LIBRARY_PATH=$<TARGET_FILE:bdna_shared>"
+                "PYTHONPATH=${CMAKE_SOURCE_DIR}/python"
+                ${Python3_EXECUTABLE}
+                "${CMAKE_SOURCE_DIR}/tests/test_python_api.py")
+    endif()
 
     add_executable(test_external_model tests/test_external_model.c)
     target_link_libraries(test_external_model PRIVATE bdna_static m)

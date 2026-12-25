@@ -27,7 +27,7 @@ int main() {
     
     // Fill with random noise
     for (int i = 0; i < 1024 * 1024; i++) {
-        ((float*)img_real->data)[i] = (float)rand() / RAND_MAX;
+        ((float*)img_real->data)[i] = (float)((double)rand() / (double)RAND_MAX);
         ((float*)img_imag->data)[i] = 0.0f;
     }
 

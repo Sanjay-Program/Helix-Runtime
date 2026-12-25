@@ -21,6 +21,14 @@ checks (not `assert`) and covers:
 - graph creation, value creation, add, pre-compute tensor access, and null
   destroy safety.
 
+## Python API test
+
+`tests/test_python_api.py` is registered as `python_api` when Python 3 is
+available. It loads `libbdna.so` via `BDNA_LIBRARY_PATH` and verifies runtime
+init/shutdown, `Tensor.from_list`, `NativeTokenizer.byte_level` UTF-8
+roundtrips and closed-handle errors, and missing-model error handling without
+external weights.
+
 ## Native model fixture
 
 The native model fixture is generated at test runtime and validates:

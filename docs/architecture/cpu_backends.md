@@ -33,7 +33,7 @@ single-threaded and does not use the global thread pool.
 - The generated scalar kernel file was compiled separately without AVX2 flags.
   A non-AVX2 CPU or VM was not available for full runtime fallback testing.
 - The pinned SmolLM benchmark is in
-  [`benchmarks/results/phase4/smollm_f32_q8_model_kernels.json`](../benchmarks/results/phase4/smollm_f32_q8_model_kernels.json).
+  [`benchmarks/results/phase4/smollm_f32_q8_model_kernels.json`](../../benchmarks/results/phase4/smollm_f32_q8_model_kernels.json).
   It records generic-build measurements with runtime kernel selection. Q8
   load/prefill/decode medians improved relative to Phase 3; F32 is mixed.
   These end-to-end results do not isolate kernel effects from ISA/compiler

@@ -17,6 +17,7 @@ bdna_value_t* bdna_graph_q_learning(bdna_graph_t* g, bdna_value_t* state, bdna_v
  * ========================================================================== */
 
 bdna_value_t* bdna_graph_dpo_loss(bdna_graph_t* g, bdna_value_t* pi_chosen, bdna_value_t* pi_rejected, bdna_value_t* ref_chosen, bdna_value_t* ref_rejected, float beta) {
+    (void)beta;
     if (!g || !pi_chosen || !pi_rejected || !ref_chosen || !ref_rejected) return NULL;
     // In a full AST, this adds the DPO loss node to the computation graph.
     return pi_chosen; 

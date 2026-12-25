@@ -22,7 +22,7 @@ int main() {
     
     // Fill with random noise
     for (int i = 0; i < 2160 * 3840 * 3; i++) {
-        ((float*)img_4k->data)[i] = (float)rand() / RAND_MAX;
+        ((float*)img_4k->data)[i] = (float)((double)rand() / (double)RAND_MAX);
     }
 
     // Downscale to 1080p (1920 x 1080)

@@ -39,6 +39,7 @@ int main() {
     bdna_value_t* v_in = bdna_graph_value(g, (int64_t[]){1, 4}, 2, BDNA_F32, "input");
     bdna_value_t* v_gelu = bdna_graph_gelu(g, v_in);
     bdna_value_t* v_silu = bdna_graph_silu(g, v_gelu);
+    (void)v_silu;
     
     if(bdna_graph_compute(g) == BDNA_OK) {
         printf("Universal Graph compute succeeded!\n");

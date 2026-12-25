@@ -23,7 +23,7 @@ int main() {
     
     // Fill with random noise
     for (int i = 0; i < 1080 * 1920; i++) {
-        ((float*)img->data)[i] = (float)rand() / RAND_MAX;
+        ((float*)img->data)[i] = (float)((double)rand() / (double)RAND_MAX);
     }
 
     int num_iters = 5;
