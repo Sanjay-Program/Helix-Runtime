@@ -16,10 +16,36 @@ with zero framework dependencies.
 > and `SmolLM-135M` Llama). Not a production serving engine; see
 > [Known limitations](#known-limitations).
 
-[Architecture](#architecture) · [Build](#build-from-source) ·
-[Quickstart](#first-inference-example) · [Python](#python-integration) ·
+[Architecture](#architecture) · [Quickstart](#5-minute-quickstart) ·
+[Build](#build-from-source) · [Python](#python-integration) ·
 [Benchmarks](#measured-performance) · [Parity](#correctness-and-parity) ·
 [Docs](#documentation) · [Roadmap](#roadmap) · [Contributing](#contributing)
+
+## 5-minute quickstart
+
+```bash
+git clone https://github.com/Sanjay-Program/Helix-Runtime.git
+cd Helix-Runtime
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DBDNA_BUILD_TESTS=ON -DBDNA_BUILD_BENCHMARKS=ON
+cmake --build build -j"$(nproc)"
+ctest --test-dir build --output-on-failure --parallel 1
+./build/example_mlp
+```
+
+Example terminal output (Linux x86_64, GCC 15.3.1, AVX2 host):
+
+```text
+100% tests passed, 0 tests failed out of 15
+
+BDNA MLP Example
+SIMD: AVX2
+
+Output probabilities (batch 0):
+  class 0: 0.0833
+  class 1: 0.0997
+...
+```
 
 ---
 
