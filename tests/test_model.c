@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 #include <unistd.h>
 
 static void write_weight(FILE* f, const char* name, const int64_t* dims,
@@ -39,6 +40,278 @@ static void write_identity_weight(FILE* f, const char* name, int rows, int cols)
             fwrite(&value, sizeof(value), 1, f);
         }
     }
+}
+
+typedef struct {
+    bdna_context_t* context;
+    int prompt[2];
+    size_t prompt_count;
+    int outputs[8];
+    int ok;
+} context_worker_t;
+
+static void* context_worker(void* argument) {
+    context_worker_t* worker = (context_worker_t*)argument;
+    worker->ok = 1;
+    for (size_t i = 0; i < 8; i++) {
+        if (bdna_context_reset(worker->context) != BDNA_OK ||
+            bdna_context_prefill(worker->context, worker->prompt,
+                                 worker->prompt_count) != BDNA_OK ||
+            bdna_context_decode(worker->context, &worker->outputs[i]) !=
+                BDNA_OK) {
+            worker->ok = 0;
+            break;
+        }
+    }
+    return NULL;
+}
+
+static int context_cycle(bdna_context_t* context, const int* prompt,
+                         size_t prompt_count, int* output) {
+    return bdna_context_reset(context) == BDNA_OK &&
+           bdna_context_prefill(context, prompt, prompt_count) == BDNA_OK &&
+           bdna_context_decode(context, output) == BDNA_OK;
+}
+
+static int run_context_parallel_test(bdna_model_t* model) {
+    bdna_context_config_t config;
+    if (bdna_context_config_init(&config) != BDNA_OK) return 0;
+    config.max_context_tokens = 4;
+    bdna_context_t* contexts[2] = {NULL, NULL};
+    if (bdna_context_create(model, &config, &contexts[0]) != BDNA_OK ||
+        bdna_context_create(model, &config, &contexts[1]) != BDNA_OK) {
+        if (contexts[0]) bdna_context_destroy(contexts[0]);
+        if (contexts[1]) bdna_context_destroy(contexts[1]);
+        return 0;
+    }
+
+    context_worker_t workers[2] = {
+        {.context = contexts[0], .prompt = {1, 3}, .prompt_count = 2},
+        {.context = contexts[1], .prompt = {3, 0}, .prompt_count = 1}
+    };
+    pthread_t threads[2];
+    int started[2] = {0, 0};
+    for (size_t i = 0; i < 2; i++) {
+        if (pthread_create(&threads[i], NULL, context_worker, &workers[i]) != 0) {
+            for (size_t j = 0; j < i; j++) {
+                if (started[j]) pthread_join(threads[j], NULL);
+            }
+            bdna_context_destroy(contexts[0]);
+            bdna_context_destroy(contexts[1]);
+            return 0;
+        }
+        started[i] = 1;
+    }
+
+    int ok = 1;
+    for (size_t i = 0; i < 2; i++) {
+        if (pthread_join(threads[i], NULL) != 0) ok = 0;
+        if (!workers[i].ok) ok = 0;
+    }
+
+    bdna_context_t* references[2] = {NULL, NULL};
+    if (ok &&
+        (bdna_context_create(model, &config, &references[0]) != BDNA_OK ||
+         bdna_context_create(model, &config, &references[1]) != BDNA_OK)) {
+        ok = 0;
+    }
+    for (size_t i = 0; i < 2 && ok; i++) {
+        for (size_t step = 0; step < 8; step++) {
+            int expected = -1;
+            if (!context_cycle(references[i], workers[i].prompt,
+                               workers[i].prompt_count, &expected) ||
+                expected != workers[i].outputs[step]) {
+                ok = 0;
+                break;
+            }
+        }
+    }
+    for (size_t i = 0; i < 2; i++) {
+        if (references[i]) bdna_context_destroy(references[i]);
+        bdna_context_destroy(contexts[i]);
+    }
+    return ok;
+}
+
+static int run_context_api_tests(bdna_model_t* model,
+                                 const bdna_model_config_t* model_config) {
+    if (!run_context_parallel_test(model)) return 0;
+
+    bdna_model_memory_stats_t shared_stats;
+    if (bdna_model_get_shared_memory_stats(model, &shared_stats) != BDNA_OK ||
+        shared_stats.kv_cache_bytes != 0 || shared_stats.scratch_bytes != 0) {
+        return 0;
+    }
+
+    bdna_context_config_t config;
+    if (bdna_context_config_init(&config) != BDNA_OK) return 0;
+    config.max_context_tokens = 4;
+    bdna_context_t* a = NULL;
+    bdna_context_t* b = NULL;
+    bdna_context_t* ref_a = NULL;
+    bdna_context_t* ref_b = NULL;
+    bdna_context_t* sampled_a = NULL;
+    bdna_context_t* sampled_b = NULL;
+    bdna_context_t* sampled_ref_a = NULL;
+    bdna_context_t* sampled_ref_b = NULL;
+    int ok = 0;
+    int prompt_a[] = {1, 3};
+    int prompt_b[] = {3};
+    float logits_a[4];
+    float logits_b[4];
+    float logits_ref[4];
+
+    bdna_context_config_t invalid = config;
+    invalid.max_context_tokens = (size_t)model_config->context_length + 1;
+    bdna_context_t* failed_context = (bdna_context_t*)(uintptr_t)1;
+    if (bdna_context_create(model, &invalid, &failed_context) !=
+            BDNA_ERR_INVALID ||
+        failed_context != NULL) {
+        goto cleanup;
+    }
+    invalid = config;
+    invalid.memory_limit_bytes = 1;
+    failed_context = (bdna_context_t*)(uintptr_t)1;
+    if (bdna_context_create(model, &invalid, &failed_context) !=
+            BDNA_ERR_NOMEM ||
+        failed_context != NULL) {
+        goto cleanup;
+    }
+
+    if (bdna_context_create(model, &config, &a) != BDNA_OK ||
+        bdna_context_create(model, &config, &b) != BDNA_OK ||
+        bdna_context_create(model, &config, &ref_a) != BDNA_OK ||
+        bdna_context_create(model, &config, &ref_b) != BDNA_OK) {
+        goto cleanup;
+    }
+    bdna_context_memory_stats_t context_stats;
+    if (bdna_context_get_memory_stats(a, &context_stats) != BDNA_OK ||
+        context_stats.max_context_tokens != config.max_context_tokens ||
+        context_stats.kv_cache_bytes == 0 ||
+        context_stats.scratch_bytes == 0 ||
+        context_stats.total_requested_bytes >
+            context_stats.memory_limit_bytes ||
+        context_stats.allocation_count < 2) {
+        goto cleanup;
+    }
+    if (bdna_context_prefill(a, prompt_a, 2) != BDNA_OK ||
+        bdna_context_prefill(b, prompt_b, 1) != BDNA_OK ||
+        bdna_context_prefill(ref_a, prompt_a, 2) != BDNA_OK ||
+        bdna_context_prefill(ref_b, prompt_b, 1) != BDNA_OK ||
+        bdna_context_get_logits(a, logits_a, 4) != BDNA_OK ||
+        bdna_context_get_logits(ref_a, logits_ref, 4) != BDNA_OK ||
+        memcmp(logits_a, logits_ref, sizeof(logits_a)) != 0 ||
+        bdna_context_get_logits(b, logits_b, 4) != BDNA_OK ||
+        bdna_context_get_logits(ref_b, logits_ref, 4) != BDNA_OK ||
+        memcmp(logits_b, logits_ref, sizeof(logits_b)) != 0) {
+        goto cleanup;
+    }
+    int token_a;
+    int token_b;
+    int reference_token;
+    if (bdna_context_decode(a, &token_a) != BDNA_OK ||
+        bdna_context_decode(ref_a, &reference_token) != BDNA_OK ||
+        token_a != reference_token ||
+        bdna_context_decode(b, &token_b) != BDNA_OK ||
+        bdna_context_decode(ref_b, &reference_token) != BDNA_OK ||
+        token_b != reference_token ||
+        bdna_context_reset(a) != BDNA_OK ||
+        bdna_context_get_logits(b, logits_b, 4) !=
+            bdna_context_get_logits(ref_b, logits_ref, 4)) {
+        goto cleanup;
+    }
+    if (bdna_context_get_logits(b, logits_b, 4) == BDNA_OK &&
+        memcmp(logits_b, logits_ref, sizeof(logits_b)) != 0) {
+        goto cleanup;
+    }
+    if (bdna_context_destroy(a) != BDNA_OK) goto cleanup;
+    a = NULL;
+    if (bdna_context_reset(b) != BDNA_OK ||
+        bdna_context_reset(ref_b) != BDNA_OK ||
+        bdna_context_prefill(b, prompt_b, 1) != BDNA_OK ||
+        bdna_context_prefill(ref_b, prompt_b, 1) != BDNA_OK ||
+        bdna_context_decode(b, &token_b) != BDNA_OK ||
+        bdna_context_decode(ref_b, &reference_token) != BDNA_OK ||
+        token_b != reference_token) {
+        goto cleanup;
+    }
+
+    config.enable_sampling = 1;
+    config.random_seed = 123;
+    if (bdna_context_create(model, &config, &sampled_a) != BDNA_OK ||
+        bdna_context_create(model, &config, &sampled_ref_a) != BDNA_OK) {
+        goto cleanup;
+    }
+    config.random_seed = 456;
+    if (bdna_context_create(model, &config, &sampled_b) != BDNA_OK ||
+        bdna_context_create(model, &config, &sampled_ref_b) != BDNA_OK) {
+        goto cleanup;
+    }
+    if (bdna_context_prefill(sampled_a, prompt_a, 2) != BDNA_OK ||
+        bdna_context_prefill(sampled_b, prompt_a, 2) != BDNA_OK ||
+        bdna_context_prefill(sampled_ref_a, prompt_a, 2) != BDNA_OK ||
+        bdna_context_prefill(sampled_ref_b, prompt_a, 2) != BDNA_OK ||
+        bdna_context_decode(sampled_a, &token_a) != BDNA_OK ||
+        bdna_context_decode(sampled_ref_a, &reference_token) != BDNA_OK ||
+        token_a != reference_token ||
+        bdna_context_decode(sampled_b, &token_b) != BDNA_OK ||
+        bdna_context_decode(sampled_ref_b, &reference_token) != BDNA_OK ||
+        token_b != reference_token ||
+        bdna_context_reset(sampled_a) != BDNA_OK ||
+        bdna_context_prefill(sampled_a, prompt_a, 2) != BDNA_OK ||
+        bdna_context_decode(sampled_a, &token_a) != BDNA_OK ||
+        token_a != reference_token) {
+        goto cleanup;
+    }
+    ok = 1;
+
+cleanup:
+    if (a) bdna_context_destroy(a);
+    if (b) bdna_context_destroy(b);
+    if (ref_a) bdna_context_destroy(ref_a);
+    if (ref_b) bdna_context_destroy(ref_b);
+    if (sampled_a) bdna_context_destroy(sampled_a);
+    if (sampled_b) bdna_context_destroy(sampled_b);
+    if (sampled_ref_a) bdna_context_destroy(sampled_ref_a);
+    if (sampled_ref_b) bdna_context_destroy(sampled_ref_b);
+    return ok;
+}
+
+static int run_context_lifetime_test(bdna_model_t** model_ptr,
+                                     const bdna_model_config_t* model_config) {
+    bdna_context_config_t config;
+    if (bdna_context_config_init(&config) != BDNA_OK) return 0;
+    config.max_context_tokens = 4;
+    bdna_context_t* a = NULL;
+    bdna_context_t* b = NULL;
+    int prompt[] = {1, 3};
+    if (bdna_context_create(*model_ptr, &config, &a) != BDNA_OK ||
+        bdna_context_create(*model_ptr, &config, &b) != BDNA_OK ||
+        bdna_context_prefill(a, prompt, 2) != BDNA_OK ||
+        bdna_context_prefill(b, prompt, 2) != BDNA_OK) {
+        if (a) bdna_context_destroy(a);
+        if (b) bdna_context_destroy(b);
+        return 0;
+    }
+
+    bdna_model_destroy(*model_ptr);
+    *model_ptr = NULL;
+    int output_a;
+    int output_b;
+    int ok = bdna_context_decode(a, &output_a) == BDNA_OK &&
+             bdna_context_decode(b, &output_b) == BDNA_OK &&
+             output_a == output_b &&
+             bdna_context_destroy(a) == BDNA_OK;
+    if (ok) {
+        ok = bdna_context_reset(b) == BDNA_OK &&
+             bdna_context_prefill(b, prompt, 2) == BDNA_OK &&
+             bdna_context_decode(b, &output_b) == BDNA_OK &&
+             bdna_context_destroy(b) == BDNA_OK;
+    } else {
+        bdna_context_destroy(b);
+    }
+    (void)model_config;
+    return ok;
 }
 
 int main(void) {
@@ -127,10 +400,21 @@ int main(void) {
     }
     free(text);
 
+    if (!run_context_api_tests(model, &config)) {
+        fprintf(stderr, "Independent context isolation or concurrency test failed\n");
+        bdna_model_tokenizer_destroy(tokenizer);
+        bdna_model_destroy(model);
+        return 14;
+    }
+
     if (bdna_model_reset(model) != BDNA_OK ||
         bdna_model_prefill(model, ids, count) != BDNA_OK) {
         bdna_model_tokenizer_destroy(tokenizer);
-        bdna_model_destroy(model);
+        if (!run_context_lifetime_test(&model, &config)) {
+            fprintf(stderr, "Model/context lifetime test failed\n");
+            if (model) bdna_model_destroy(model);
+            return 15;
+        }
         return 7;
     }
     int next = -1;

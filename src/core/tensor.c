@@ -488,6 +488,7 @@ const char* bdna_strerror(bdna_status_t s) {
         case BDNA_ERR_TIMEOUT: return "Timeout";
         case BDNA_ERR_CORRUPT: return "Corrupt data";
         case BDNA_ERR_ALIGN: return "Alignment error";
+        case BDNA_ERR_BUSY: return "Context is busy";
         default: return "Unknown";
     }
 }

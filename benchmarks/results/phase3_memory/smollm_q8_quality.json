@@ -1,0 +1,22 @@
+{
+  "precision": "symmetric-row-wise-int8",
+  "model": "HuggingFaceTB/SmolLM-135M",
+  "revision": "1d461723eec654e65efdc40cf49301c89c0c92f4",
+  "prompts": 4,
+  "tokenizer_cases": 12,
+  "logit_vectors": 53,
+  "max_absolute_error": 11.769021987915039,
+  "mean_absolute_error": 0.40602297535902077,
+  "top1_matches": 48,
+  "top1_agreement": 0.9056603773584906,
+  "greedy_prefix_matches": 16,
+  "greedy_prefix_steps": 16,
+  "reference_prompt_perplexity": 30.48225462211504,
+  "q8_prompt_perplexity": 32.72605462908619,
+  "perplexity_ratio": 1.0736100408184133,
+  "quality_gate": {
+    "minimum_top1_agreement": 0.8,
+    "maximum_perplexity_ratio": 1.1,
+    "passed": true
+  }
+}

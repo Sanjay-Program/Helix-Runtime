@@ -1,0 +1,92 @@
+{
+  "metadata": {
+    "captured_at": "2026-12-01T08:24:01.888235+00:00",
+    "host": "Linux-7.3.4-100.fc43.x86_64-x86_64-with-glibc2.44",
+    "cpu": "Intel Core i3-1125G4; 4 cores / 8 threads",
+    "threads": 1,
+    "model": "HuggingFaceTB/SmolLM-135M",
+    "revision": "1d461723eec654e65efdc40cf49301c89c0c92f4",
+    "weights_sha256": "c7a387d6fe81ca6dd304aeb809bda3932ff1bbef3ca41c9484502f2f448dc093",
+    "precision": "F32",
+    "context_length": 2048,
+    "memory_budget_bytes": 1073741824,
+    "method": "One warm-up process then five measured independent processes; warm filesystem cache; native model load, per-token prefill and decode operations timed by CLOCK_MONOTONIC; process peak RSS from getrusage(RUSAGE_SELF). Output serialization and reset/replay checks are excluded from prefill/decode timings."
+  },
+  "prompt": {
+    "text": "Hello, world!",
+    "token_ids": [
+      19556,
+      28,
+      905,
+      17
+    ],
+    "token_count": 4,
+    "decode_steps": 4
+  },
+  "samples": [
+    {
+      "load_ms": 690.907,
+      "prefill_tokens": 4,
+      "prefill_ms": 119.86,
+      "decode_steps": 4,
+      "decode_ms": 121.355,
+      "peak_rss_kib": 622092
+    },
+    {
+      "load_ms": 503.602,
+      "prefill_tokens": 4,
+      "prefill_ms": 119.177,
+      "decode_steps": 4,
+      "decode_ms": 120.356,
+      "peak_rss_kib": 622328
+    },
+    {
+      "load_ms": 503.069,
+      "prefill_tokens": 4,
+      "prefill_ms": 123.321,
+      "decode_steps": 4,
+      "decode_ms": 120.697,
+      "peak_rss_kib": 622116
+    },
+    {
+      "load_ms": 500.075,
+      "prefill_tokens": 4,
+      "prefill_ms": 120.499,
+      "decode_steps": 4,
+      "decode_ms": 121.255,
+      "peak_rss_kib": 622324
+    },
+    {
+      "load_ms": 486.118,
+      "prefill_tokens": 4,
+      "prefill_ms": 125.897,
+      "decode_steps": 4,
+      "decode_ms": 123.814,
+      "peak_rss_kib": 622200
+    }
+  ],
+  "summary": {
+    "load_ms": {
+      "median": 503.069,
+      "min": 486.118,
+      "max": 690.907
+    },
+    "prefill_ms": {
+      "median": 120.499,
+      "min": 119.177,
+      "max": 125.897
+    },
+    "decode_ms": {
+      "median": 121.255,
+      "min": 120.356,
+      "max": 123.814
+    },
+    "peak_rss_kib": {
+      "median": 622200,
+      "min": 622092,
+      "max": 622328
+    },
+    "prefill_tokens_per_second_median": 33.195296226524704,
+    "decode_steps_per_second_median": 32.98833037812874
+  }
+}

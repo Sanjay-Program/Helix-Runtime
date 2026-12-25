@@ -43,8 +43,8 @@ class CMakeBuild(build_ext):
 setup(
     name="bdna",
     version="2.0.0",
-    description="Python bindings for the BDNA AI Runtime - The #1 fastest memory efficient AI Engine",
-    author="Advanced Agentic Coding Team",
+    description="Experimental ctypes bindings for the BDNA native C17 inference runtime",
+    author="Sanjay Murugadoss",
     packages=find_packages(),
     ext_modules=[CMakeExtension("bdna._bdna_c_ext", sourcedir=".")],
     cmdclass={"build_ext": CMakeBuild},

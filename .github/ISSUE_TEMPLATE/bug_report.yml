@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a reproducible build, test, or runtime problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. See SECURITY.md.
+        Do not attach model files or credentials.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the exact command and full error output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: BDNA commit
+      description: Output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and kernel
+      placeholder: "Ubuntu 24.04, Linux 6.8"
+    validations:
+      required: true
+  - type: input
+    id: compiler
+    attributes:
+      label: Compiler and CMake version
+      placeholder: "gcc 13.2.0, cmake 3.28.3"
+    validations:
+      required: true
+  - type: textarea
+    id: build
+    attributes:
+      label: Configure and build commands
+      render: bash
+  - type: input
+    id: model
+    attributes:
+      label: Model and checkpoint revision (if applicable)
+      description: Name, revision, format. Do not attach weights.
+  - type: textarea
+    id: tests
+    attributes:
+      label: Test results
+      description: Output of `ctest --test-dir build --output-on-failure`.
+      render: text

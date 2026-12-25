@@ -4,6 +4,11 @@ This is the implementation sequence for the current repository, not a promise
 that every target-architecture component will be built. Work should remain
 small enough to validate and revert independently.
 
+The current consolidated, stage-gated roadmap is
+[BDNA_ARCHITECTURE_ROADMAP.md](../BDNA_ARCHITECTURE_ROADMAP.md). This earlier
+phase plan is retained as historical context; its portability and benchmark
+status must not be used instead of the current audit.
+
 ## Phase 0 — Verified baseline (current audit complete)
 
 - Build a fresh Release tree with the pinned TinyStories checkpoint and
@@ -18,8 +23,11 @@ and raw results with hardware/software configuration.
 
 ## Phase 1 — Portability and safety prerequisites
 
-- Remove whole-runtime `-march=native` dependence.
-- Establish a portable baseline ISA and isolated target-specific kernels.
+**Portability flags:** global `-march=native` was removed in Phase 4 and
+AVX2/FMA flags were isolated to selected translation units. Runtime validation
+on non-AVX2 hardware remains outstanding.
+
+- Maintain a portable baseline ISA and isolated target-specific kernels.
 - Make SIMD dispatch testable with both optimized and scalar paths.
 - Fix known Debug/ASan failures and broaden malformed-model fuzzing.
 - Keep allocation limits and diagnostics explicit.
@@ -40,26 +48,38 @@ malformed-input tests pass; public API behavior remains unchanged.
 **Gate:** parity for every prompt position and cached step; measured wins in
 the intended workload with no material regressions in short-prompt decode.
 
-## Phase 3 — Model boundary and architecture registry
+## Phase 3 — Memory accounting and weight-only INT8
 
-- Separate model metadata/architecture selection from weight-container
-  parsing.
-- Implement one widely used dense decoder architecture completely, including
-  tokenizer and special-token behavior.
-- Add a public checkpoint fixture only when its license and storage policy
-  permit it; otherwise use a pinned external artifact and checksum.
+- Record process snapshots, allocator statistics, model-owned allocation
+  categories, tmpfs impact, full-context memory, and unload behavior.
+- Remove the full-checkpoint Safetensors-to-BDM1 temporary copy and avoid
+  clearing the complete KV cache on logical reset.
+- Implement versioned row-wise Q8 for the exact pinned SmolLM adapter, keeping
+  F32 as the default and comparing quality, memory, and performance.
+- Preserve external model files and record their exact pinned revision and
+  checksum.
 
-**Gate:** independent reference logits, greedy tokens, reset/cache lifecycle,
-loader failures, and recorded resource limits.
+**Status:** Implemented and reference-tested for the exact SmolLM-135M
+checkpoint; not generalized to other model architectures or quantized formats.
 
-## Phase 4 — Quantized inference
+**Gate:** per-phase profiles, direct-load ownership, Q8 serialized
+round-trip, budget checks, tokenizer/logit/decode quality, and sequential
+F32/Q8 benchmarks. See the [memory audit](./PHASE3_MEMORY_AUDIT.md),
+[quantization design](./PHASE3_QUANTIZATION.md), and
+[measured results](../benchmarks/PHASE3_MEMORY_BASELINE.md).
 
-- Select one explicitly specified weight format and implement its metadata,
-  unpacking and kernel semantics.
-- Compare against F32 for numerical error and task/perplexity quality.
+## Phase 4 — Quantization and architecture expansion
 
-**Gate:** exact format test vectors, accuracy limits, memory and throughput
-measurements, and no claim based solely on file size.
+- Broaden model boundaries/configuration only when a second exact reference
+  implementation and pinned checkpoint are available.
+- Evaluate INT4 feasibility and quality before implementing it; do not infer
+  model support from the general tensor quantization helpers.
+- Consider separate model metadata/architecture registries and packed-weight
+  kernels only after per-format numerical and memory evidence.
+
+**Gate:** exact format tests, accuracy/perplexity limits, reference parity,
+memory and throughput measurements, and no support claim based solely on file
+size.
 
 ## Phase 5 — Multi-context execution and serving
 

@@ -55,6 +55,55 @@ static int rejects_header(const char* json, const uint8_t* tensor_data,
     return ok && !model && status == expected_status && error_message[0] != '\0';
 }
 
+static int config_text_has_status(const char* text,
+                                  bdna_status_t expected_status) {
+    char path[] = "/tmp/bdna-model-config-invalid-XXXXXX";
+    int descriptor = mkstemp(path);
+    if (descriptor < 0) return 0;
+    FILE* file = fdopen(descriptor, "wb");
+    if (!file) {
+        close(descriptor);
+        unlink(path);
+        return 0;
+    }
+    int ok = fwrite(text, 1, strlen(text), file) == strlen(text);
+    if (fclose(file) != 0) ok = 0;
+    bdna_model_config_t config;
+    bdna_status_t status = ok
+        ? bdna_model_config_load(path, &config) : BDNA_ERR_IO;
+    unlink(path);
+    return ok && status == expected_status;
+}
+
+static int valid_llama_json_config(void) {
+    const char* text =
+        "{\"model_type\":\"llama\",\"vocab_size\":64,"
+        "\"hidden_size\":8,\"intermediate_size\":16,"
+        "\"num_hidden_layers\":1,\"num_attention_heads\":2,"
+        "\"bos_token_id\":1,\"eos_token_id\":2,"
+        "\"max_position_embeddings\":32}";
+    char path[] = "/tmp/bdna-model-config-valid-XXXXXX";
+    int descriptor = mkstemp(path);
+    if (descriptor < 0) return 0;
+    FILE* file = fdopen(descriptor, "wb");
+    if (!file) {
+        close(descriptor);
+        unlink(path);
+        return 0;
+    }
+    int ok = fwrite(text, 1, strlen(text), file) == strlen(text);
+    if (fclose(file) != 0) ok = 0;
+    bdna_model_config_t config;
+    bdna_status_t status = ok
+        ? bdna_model_config_load(path, &config) : BDNA_ERR_IO;
+    unlink(path);
+    return ok && status == BDNA_OK &&
+           strcmp(config.architecture, "llama-hf-f32-v1") == 0 &&
+           strcmp(config.weight_format, "safetensors") == 0 &&
+           config.vocabulary_size == 64 && config.head_dim == 4 &&
+           config.num_key_value_heads == 2 && config.context_length == 32;
+}
+
 static int rejects_nonfinite_weight(const char* source_path) {
     FILE* source = fopen(source_path, "rb");
     if (!source) return 0;
@@ -336,15 +385,75 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Infinite model configuration was unexpectedly accepted\n");
         return 6;
     }
+    bdna_model_config_tinystories_byte_gpt(&config);
+    memset(config.architecture, 'x', sizeof(config.architecture));
+    if (bdna_model_config_validate(&config) != BDNA_ERR_INVALID) return 7;
+    bdna_model_config_tinystories_byte_gpt(&config);
+    snprintf(config.weight_format, sizeof(config.weight_format), "BDQ8");
+    if (bdna_model_config_validate(&config) != BDNA_ERR_UNSUPPORTED) return 8;
+
+    if (!valid_llama_json_config() ||
+        !config_text_has_status(
+            "{\"model_type\":\"llama\",\"vocab_size\":64,"
+            "\"hidden_size\":8.5,\"intermediate_size\":16,"
+            "\"num_hidden_layers\":1,\"num_attention_heads\":2,"
+            "\"bos_token_id\":1,\"eos_token_id\":2}", BDNA_ERR_CORRUPT) ||
+        !config_text_has_status(
+            "{\"model_type\":\"llama\",\"vocab_size\":64,"
+            "\"vocab_size\":64,\"hidden_size\":8,"
+            "\"intermediate_size\":16,\"num_hidden_layers\":1,"
+            "\"num_attention_heads\":2,\"bos_token_id\":1,"
+            "\"eos_token_id\":2}", BDNA_ERR_CORRUPT) ||
+        !config_text_has_status(
+            "{\"model_type\":\"llama\",\"vocab_size\":64,"
+            "\"hidden_size\":8,\"intermediate_size\":16,"
+            "\"num_hidden_layers\":1,\"num_attention_heads\":2,"
+            "\"bos_token_id\":1,\"eos_token_id\":2,"
+            "\"partial_rotary_factor\":0.5}", BDNA_ERR_UNSUPPORTED) ||
+        !config_text_has_status(
+            "{\"model_type\":\"llama\",\"vocab_size\":64,"
+            "\"hidden_size\":8,\"intermediate_size\":16,"
+            "\"num_hidden_layers\":1,\"num_attention_heads\":2,"
+            "\"bos_token_id\":1,\"eos_token_id\":2,"
+            "\"rope_scaling\":{\"type\":\"linear\"}}",
+            BDNA_ERR_UNSUPPORTED) ||
+        !config_text_has_status(
+            "{\"model_type\":\"llama\",\"vocab_size\":64,"
+            "\"hidden_size\":8,\"intermediate_size\":16,"
+            "\"num_hidden_layers\":1,\"num_attention_heads\":2,"
+            "\"bos_token_id\":1,\"eos_token_id\":2,}",
+            BDNA_ERR_CORRUPT) ||
+        !config_text_has_status(
+            "{\"model_type\":\"llama\",\"vocab_size\":64,"
+            "\"hidden_size\":8,\"intermediate_size\":16,"
+            "\"num_hidden_layers\":1,\"num_attention_heads\":2,"
+            "\"bos_token_id\":1,\"eos_token_id\":2,"
+            "\"vocab_size_extra\":64}", BDNA_ERR_UNSUPPORTED) ||
+        !config_text_has_status(
+            "architecture=bdna-tiny-decoder\n"
+            "weight_format=BDM1\n"
+            "vocabulary_size=4\n"
+            "hidden_size=999999999999999999999\n",
+            BDNA_ERR_INVALID) ||
+        !config_text_has_status(
+            "architecture=bdna-tiny-decoder\n"
+            "weight_format=BDM1\n"
+            "hidden_size=4garbage\n", BDNA_ERR_INVALID) ||
+        !config_text_has_status(
+            "architecture=bdna-tiny-decoder\n"
+            "unsupported_attention_mode=fast\n", BDNA_ERR_UNSUPPORTED)) {
+        fprintf(stderr, "Strict model configuration validation failed\n");
+        return 9;
+    }
 
     char truncated_path[] = "/tmp/bdna-safetensors-truncated-XXXXXX";
     int descriptor = mkstemp(truncated_path);
-    if (descriptor < 0) return 7;
+    if (descriptor < 0) return 10;
     FILE* truncated = fdopen(descriptor, "wb");
     if (!truncated) {
         close(descriptor);
         unlink(truncated_path);
-        return 8;
+        return 11;
     }
     uint64_t missing_header_bytes = 128;
     int write_ok = fwrite(&missing_header_bytes, sizeof(missing_header_bytes),
@@ -353,7 +462,7 @@ int main(int argc, char** argv) {
     if (fclose(truncated) != 0) write_ok = 0;
     if (!write_ok) {
         unlink(truncated_path);
-        return 9;
+        return 12;
     }
     bdna_model_config_tinystories_byte_gpt(&config);
     bdna_model_t* model =
@@ -368,19 +477,19 @@ int main(int argc, char** argv) {
         truncated_error[0] == '\0') {
         bdna_model_destroy(model);
         fprintf(stderr, "Truncated Safetensors file was unexpectedly accepted\n");
-        return 10;
+        return 13;
     }
     if (argc == 2 && !rejects_nonfinite_weight(argv[1])) {
         fprintf(stderr, "Non-finite Safetensors weight was unexpectedly accepted\n");
-        return 11;
+        return 14;
     }
     if (argc == 2 && !rejects_missing_root_close(argv[1])) {
         fprintf(stderr, "Safetensors header without root close was accepted\n");
-        return 12;
+        return 15;
     }
     if (argc == 2 && !rejects_nonfinite_logits(argv[1])) {
         fprintf(stderr, "Non-finite model logits were not rejected\n");
-        return 13;
+        return 16;
     }
     puts("Safetensors malformed/truncated/unsupported tensor tests PASSED");
     return 0;

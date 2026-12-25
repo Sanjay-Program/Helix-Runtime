@@ -1,0 +1,154 @@
+{
+  "metadata": {
+    "captured_at": "2026-12-01T13:04:25.030403+00:00",
+    "host": "Linux-7.3.4-100.fc43.x86_64-x86_64-with-glibc2.42",
+    "cpu_count": 8,
+    "model": "HuggingFaceTB/SmolLM-135M",
+    "revision": "1d461723eec654e65efdc40cf49301c89c0c92f4",
+    "weights_sha256": "c7a387d6fe81ca6dd304aeb809bda3932ff1bbef3ca41c9484502f2f448dc093",
+    "prompt_token_ids": [
+      19556,
+      28,
+      905,
+      17
+    ],
+    "threads": 1,
+    "method": "One warm-up per precision, then sequential independent native processes in alternating F32/Q8 order; each process loads the checkpoint, prefills four prompt tokens, decodes four steps, and reports getrusage peak RSS."
+  },
+  "warmups": {
+    "f32": {
+      "load_ms": 880.015,
+      "prefill_tokens": 4,
+      "prefill_ms": 141.333,
+      "decode_steps": 4,
+      "decode_ms": 113.127,
+      "peak_rss_kib": 529972,
+      "mem_available_kib_before": 1111380,
+      "mem_available_kib_after": 1295828
+    },
+    "q8": {
+      "load_ms": 682.539,
+      "prefill_tokens": 4,
+      "prefill_ms": 51.227,
+      "decode_steps": 4,
+      "decode_ms": 47.825,
+      "peak_rss_kib": 136776,
+      "mem_available_kib_before": 1295828,
+      "mem_available_kib_after": 1351216
+    }
+  },
+  "samples": {
+    "f32": {
+      "runs": [
+        {
+          "load_ms": 479.149,
+          "prefill_tokens": 4,
+          "prefill_ms": 105.42,
+          "decode_steps": 4,
+          "decode_ms": 110.847,
+          "peak_rss_kib": 530144,
+          "mem_available_kib_before": 1351216,
+          "mem_available_kib_after": 1373644
+        },
+        {
+          "load_ms": 722.213,
+          "prefill_tokens": 4,
+          "prefill_ms": 111.904,
+          "decode_steps": 4,
+          "decode_ms": 109.14,
+          "peak_rss_kib": 530492,
+          "mem_available_kib_before": 1399208,
+          "mem_available_kib_after": 1661404
+        },
+        {
+          "load_ms": 616.984,
+          "prefill_tokens": 4,
+          "prefill_ms": 118.987,
+          "decode_steps": 4,
+          "decode_ms": 126.649,
+          "peak_rss_kib": 529888,
+          "mem_available_kib_before": 1661404,
+          "mem_available_kib_after": 1674244
+        }
+      ],
+      "summary": {
+        "load_ms": {
+          "median": 616.984,
+          "min": 479.149,
+          "max": 722.213
+        },
+        "prefill_ms": {
+          "median": 111.904,
+          "min": 105.42,
+          "max": 118.987
+        },
+        "decode_ms": {
+          "median": 110.847,
+          "min": 109.14,
+          "max": 126.649
+        },
+        "peak_rss_kib": {
+          "median": 530144,
+          "min": 529888,
+          "max": 530492
+        }
+      }
+    },
+    "q8": {
+      "runs": [
+        {
+          "load_ms": 414.2,
+          "prefill_tokens": 4,
+          "prefill_ms": 46.547,
+          "decode_steps": 4,
+          "decode_ms": 40.702,
+          "peak_rss_kib": 136576,
+          "mem_available_kib_before": 1373644,
+          "mem_available_kib_after": 1511832
+        },
+        {
+          "load_ms": 183.417,
+          "prefill_tokens": 4,
+          "prefill_ms": 46.147,
+          "decode_steps": 4,
+          "decode_ms": 50.792,
+          "peak_rss_kib": 136920,
+          "mem_available_kib_before": 1511832,
+          "mem_available_kib_after": 1398524
+        },
+        {
+          "load_ms": 341.032,
+          "prefill_tokens": 4,
+          "prefill_ms": 56.101,
+          "decode_steps": 4,
+          "decode_ms": 43.207,
+          "peak_rss_kib": 136904,
+          "mem_available_kib_before": 1674244,
+          "mem_available_kib_after": 1639892
+        }
+      ],
+      "summary": {
+        "load_ms": {
+          "median": 341.032,
+          "min": 183.417,
+          "max": 414.2
+        },
+        "prefill_ms": {
+          "median": 46.547,
+          "min": 46.147,
+          "max": 56.101
+        },
+        "decode_ms": {
+          "median": 43.207,
+          "min": 40.702,
+          "max": 50.792
+        },
+        "peak_rss_kib": {
+          "median": 136904,
+          "min": 136576,
+          "max": 136920
+        }
+      }
+    }
+  }
+}

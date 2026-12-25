@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+title: "BDNA: An Experimental Native C Runtime for Neural Network Inference"
+message: "If you use BDNA in research or teaching, cite the software. It has not been peer reviewed."
+type: software
+authors:
+  - family-names: Murugadoss
+    given-names: Sanjay
+version: 0.1.0-experimental
+date-released: 2026-12-25
+license: MIT
+repository-code: "https://github.com/Sanjay-Program/Helix-Runtime"
+url: "https://github.com/Sanjay-Program/Helix-Runtime"
+keywords:
+  - c17
+  - inference-engine
+  - neural-network
+  - cpu-inference
+  - tensor
+  - transformer
+  - language-model
+  - simd
+preferred-citation:
+  type: software
+  title: "BDNA: An Experimental Native C Runtime for Neural Network Inference"
+  authors:
+    - family-names: Murugadoss
+      given-names: Sanjay
+  version: 0.1.0-experimental
+  date-released: 2026-12-25
+  license: MIT

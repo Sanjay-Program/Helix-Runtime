@@ -1,22 +1,18 @@
 /*
  * ============================================================================
  * BDNA AI RUNTIME ENGINE v2.0
- * BehaviorDNA High-Performance Inference & Training Library
+ * Experimental native C17 inference and training library
  * ============================================================================
- * A comprehensive C17 AI/ML/CV/Pipeline engine replacing TensorFlow, PyTorch,
- * OpenCV, and MediaPipe for edge inference with 50x+ speedup.
+ * BDNA is an experimental, lightweight C17 runtime for tensor and graph
+ * computation and CPU neural-network inference. It is not production-ready
+ * and does not claim full compatibility with general ML frameworks.
  *
- * Fixes from v1 review:
- *   - BDNA_SIMD_FMA properly declared
- *   - posix_memalign used instead of aligned_alloc (UB-safe)
- *   - Real polynomial approximations for exp/tanh (no SVML dependency)
- *   - GEMM remainder-safe blocking
- *   - Q4_0 matches llama.cpp bit-exact convention
- *   - Real DAG IR with Kahn topo sort
- *   - Sparse graph-ML kernels for TGN
- *   - Tree-ensemble core for Isolation Forest
- *   - mmap-based zero-copy model loading
- *   - Lock-free work-stealing thread pool
+ * Verified scope is narrow: see docs/architecture/MODEL_COMPATIBILITY.md and
+ * docs/BDNA_CURRENT_STATE_AUDIT.md. Many declarations below are experimental
+ * helpers with partial test coverage. Check the implementation inventory
+ * before relying on a subsystem.
+ *
+ * This header retains its historical comment sections for API continuity.
  * ============================================================================
  */
 
@@ -56,6 +52,7 @@ typedef enum {
     BDNA_ERR_TIMEOUT = -10,
     BDNA_ERR_CORRUPT = -11,
     BDNA_ERR_ALIGN = -12,
+    BDNA_ERR_BUSY = -13,
 } bdna_status_t;
 
 const char* bdna_strerror(bdna_status_t status);

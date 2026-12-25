@@ -1,0 +1,16 @@
+# Normalize line endings for text files.
+* text=auto eol=lf
+
+# Keep generated binary assets and fixtures untouched.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
+*.bin binary
+*.safetensors binary
+*.bdq8 binary
+
+# Mark generated/derived content for GitHub statistics.
+benchmarks/results/** linguist-generated=true
+docs/benchmarks/assets/** linguist-generated=true

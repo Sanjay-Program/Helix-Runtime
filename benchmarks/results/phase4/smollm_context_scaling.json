@@ -1,0 +1,97 @@
+{
+  "metadata": {
+    "model": "HuggingFaceTB/SmolLM-135M",
+    "revision": "1d461723eec654e65efdc40cf49301c89c0c92f4",
+    "weights_sha256": "c7a387d6fe81ca6dd304aeb809bda3932ff1bbef3ca41c9484502f2f448dc093",
+    "contexts": [
+      128,
+      512,
+      1024,
+      2048
+    ],
+    "method": "Sequential one-process-per-sample; each run allocates the configured KV cache and prefills the fixed Hello, world! prompt, not a full context. RSS therefore reflects cache residency after a short prompt; requested bytes report full allocated capacity.",
+    "threads": 1
+  },
+  "samples": [
+    {
+      "context_capacity": 128,
+      "precision": "f32",
+      "model_kv_cache_bytes": 5898240,
+      "model_total_requested_bytes": 544228550,
+      "model_load_rss_kib": 534472,
+      "model_load_hwm_kib": 534472,
+      "short_prompt_rss_kib": 535272,
+      "short_prompt_elapsed_seconds": 0.178828
+    },
+    {
+      "context_capacity": 128,
+      "precision": "q8",
+      "model_kv_cache_bytes": 5898240,
+      "model_total_requested_bytes": 141607622,
+      "model_load_rss_kib": 140196,
+      "model_load_hwm_kib": 140196,
+      "short_prompt_rss_kib": 141012,
+      "short_prompt_elapsed_seconds": 0.083168
+    },
+    {
+      "context_capacity": 512,
+      "precision": "f32",
+      "model_kv_cache_bytes": 23592960,
+      "model_total_requested_bytes": 561924806,
+      "model_load_rss_kib": 534432,
+      "model_load_hwm_kib": 534432,
+      "short_prompt_rss_kib": 535248,
+      "short_prompt_elapsed_seconds": 0.159448
+    },
+    {
+      "context_capacity": 512,
+      "precision": "q8",
+      "model_kv_cache_bytes": 23592960,
+      "model_total_requested_bytes": 159303878,
+      "model_load_rss_kib": 140112,
+      "model_load_hwm_kib": 140112,
+      "short_prompt_rss_kib": 140972,
+      "short_prompt_elapsed_seconds": 0.081044
+    },
+    {
+      "context_capacity": 1024,
+      "precision": "f32",
+      "model_kv_cache_bytes": 47185920,
+      "model_total_requested_bytes": 585519814,
+      "model_load_rss_kib": 534388,
+      "model_load_hwm_kib": 534388,
+      "short_prompt_rss_kib": 535208,
+      "short_prompt_elapsed_seconds": 0.159454
+    },
+    {
+      "context_capacity": 1024,
+      "precision": "q8",
+      "model_kv_cache_bytes": 47185920,
+      "model_total_requested_bytes": 182898886,
+      "model_load_rss_kib": 140096,
+      "model_load_hwm_kib": 140096,
+      "short_prompt_rss_kib": 140940,
+      "short_prompt_elapsed_seconds": 0.098567
+    },
+    {
+      "context_capacity": 2048,
+      "precision": "f32",
+      "model_kv_cache_bytes": 94371840,
+      "model_total_requested_bytes": 632709830,
+      "model_load_rss_kib": 534372,
+      "model_load_hwm_kib": 534372,
+      "short_prompt_rss_kib": 535232,
+      "short_prompt_elapsed_seconds": 0.195664
+    },
+    {
+      "context_capacity": 2048,
+      "precision": "q8",
+      "model_kv_cache_bytes": 94371840,
+      "model_total_requested_bytes": 230088902,
+      "model_load_rss_kib": 140132,
+      "model_load_hwm_kib": 140132,
+      "short_prompt_rss_kib": 140976,
+      "short_prompt_elapsed_seconds": 0.087244
+    }
+  ]
+}

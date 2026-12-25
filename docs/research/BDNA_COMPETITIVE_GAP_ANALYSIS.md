@@ -1,7 +1,13 @@
 # BDNA competitive gap analysis
 
-**Evidence cutoff:** 2026-12-01. “Measured” below means local BDNA/PyTorch
-TinyStories results only; architectural comparison is separately labeled.
+**Evidence cutoff:** 2026-12-01. The cross-runtime “Measured” claims below
+refer to local BDNA/PyTorch TinyStories results; Phase 3 SmolLM measurements
+are reported separately and are not competitor comparisons.
+
+This analysis predates the final Phase 4 CPU portability changes. For current
+implementation and portability status, see the
+[current-state audit](../BDNA_CURRENT_STATE_AUDIT.md) and
+[competitive technical research](../BDNA_COMPETITIVE_TECHNICAL_RESEARCH.md).
 
 ## What is demonstrated
 
@@ -27,9 +33,9 @@ whole-process PyTorch RSS as model-weight memory.
 | Portable CPU binaries | Global `-march=native`; no verified baseline-ISA fallback binary. | A runtime cannot safely dispatch around instructions already emitted into generic code. | Separate generic and ISA-targeted objects, then test on a CPU/VM without AVX2. |
 | Prefill throughput | Sequential per-token path; loses against PyTorch for 64–255 byte prompts. | Prompt-heavy workloads and time-to-first-token are directly affected. | Build causal batched prefill for the verified model and compare full logits/cache to reference. |
 | Kernel evidence | GEMV is 47.3% of simulated instruction count in one profiling workload; two candidate changes were not retained. | Existing SIMD declarations do not demonstrate useful model speed. | Kernel microbench by shape, stable interleaved A/B, and end-to-end parity. |
-| Model ecosystem | One external model/architecture verified; no general tokenizer or architecture registry. | Tiny byte-GPT does not represent popular Llama/Qwen/Mistral model workflows. | One complete dense architecture plus tokenizer/format mapping and independent reference tests. |
-| Quantized LLMs | Quantization helper APIs exist; no quantized pretrained inference/quality result. | Larger models are infeasible in F32 on this 7.4 GiB system. | Implement one named encoding and report accuracy, RSS, load, prefill and decode. |
-| Memory and loading | Safetensors adapter copies through temporary BDM1; no general mmap weight ownership. | Extra peak memory, load time and model scale are constrained. | Profile load and peak memory; then design safe direct/mmap ownership. |
+| Model ecosystem | Two exact external checkpoints verified; no general tokenizer or architecture registry. | Tiny byte-GPT and one fixed SmolLM adapter do not represent broad Llama/Qwen/Mistral workflows. | Add an adapter only with pinned config/tokenizer/weights and independent reference tests. |
+| Quantized LLMs | Row-wise Q8 has limited quality evidence for pinned SmolLM; no INT4 or other quantized checkpoint support. | Quality cannot be generalized from one checkpoint and a small prompt set. | Expand held-out quality evaluation and require a named format's accuracy, RSS, load, prefill and decode gates. |
+| Memory and loading | Direct F32/Q8 Safetensors loading removes the full temporary BDM1 file; no general mmap weight ownership. | Process RSS, allocator overhead, and cache residency still exceed payload size. | Extend profiles to additional models and design mmap ownership only with explicit lifetime rules. |
 | Contexts and serving | KV state is mutable per model; no multi-request service semantics. | Limits concurrency and risks state sharing if naively parallelized. | Separate immutable weights/context and test isolation before queues/batching. |
 | Profiling and reproducibility | Whole-phase timings exist; hardware events unavailable on this host. | Operator claims and optimization decisions need traceable evidence. | Add opt-in internal operator timing and keep raw profiles, versions and commands. |
 

@@ -1,11 +1,27 @@
 # Testing
 
-CTest covers tensor, memory, thread, GEMM, graph, quantization, native model, tree, CV, scikit, unification, and benchmark fixture behavior.
+CTest covers tensor, memory, thread, GEMM, graph, quantization, native model,
+public API, tree, CV, scikit, unification, and benchmark fixture behavior.
 
 The GEMM test also covers dispatched GEMV against a scalar reference for a
 row/vector-tail shape (5x9) and representative model projection shapes
 (384x128 and 128x512). These checks use explicit error handling, so they remain
 active in Release builds where `assert` may be disabled.
+
+## Public API test
+
+`tests/test_public_api.c` is registered as `public_api`. It uses explicit
+checks (not `assert`) and covers:
+
+- `bdna_version` and `bdna_strerror` for all declared status codes;
+- `bdna_detect_simd`, `bdna_simd_name`, and `bdna_simd_active_name`;
+- `bdna_aligned_malloc` alignment and `bdna_aligned_free(NULL)`;
+- tensor metadata, strides, element count, fill/get/set, reshape error code,
+  transpose, slice, invalid arguments, and null arguments;
+- graph creation, value creation, add, pre-compute tensor access, and null
+  destroy safety.
+
+## Native model fixture
 
 The native model fixture is generated at test runtime and validates:
 
@@ -54,3 +70,32 @@ shared library unless the ASan runtime is preloaded into Python. The focused
 native model, malformed Safetensors, and external-model sanitizer tests pass;
 the Release Python API test passes. These broader findings are tracked as
 unresolved rather than counted as passing sanitizer coverage.
+
+## Fresh audit run (2026-12-25)
+
+- Release configure/build: pass, GCC 15.3.1, CMake 3.31.11.
+- Default CTest: **14/14 passed** (13 existing tests plus `public_api`).
+  The 16-test count applies when the pinned SmolLM fixture is configured
+  (`llama_smollm_reference`, `llama_smollm_q8_format`,
+  `llama_smollm_q8_quality`).
+- External TinyStories and SmolLM fixtures were not present in the checkout,
+  so those optional tests were not registered or run.
+- Debug/ASan and UBSan builds could not link on the audit host because the
+  sanitizer runtime libraries were missing. That is an environment failure,
+  not a passing sanitizer result.
+- Warnings: unused parameter `beta` in `src/rl/rl_core.c`; unused variables in
+  `tests/test_benchmark.c` and `tests/test_universal.c`.
+
+## CI
+
+`.github/workflows/ci.yml` configures, builds, and runs the default CTest suite
+on Ubuntu with GCC and Clang. It does not configure external model fixtures or
+sanitizers. Do not describe CI as passing until a run has actually completed.
+
+## Adding a test
+
+1. Add `tests/test_name.c`.
+2. Use explicit checks for new assertions.
+3. Register it in `CMakeLists.txt` under `if(BDNA_BUILD_TESTS)`.
+4. Add the target name to the `-UNDEBUG` loop for GNU/Clang.
+5. Run `ctest --test-dir build -R name --output-on-failure`.

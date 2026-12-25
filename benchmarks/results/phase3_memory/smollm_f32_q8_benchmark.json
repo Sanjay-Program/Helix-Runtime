@@ -1,0 +1,194 @@
+{
+  "metadata": {
+    "captured_at": "2026-12-01T08:59:45.094465+00:00",
+    "host": "Linux-7.3.4-100.fc43.x86_64-x86_64-with-glibc2.44",
+    "cpu_count": 8,
+    "model": "HuggingFaceTB/SmolLM-135M",
+    "revision": "1d461723eec654e65efdc40cf49301c89c0c92f4",
+    "weights_sha256": "c7a387d6fe81ca6dd304aeb809bda3932ff1bbef3ca41c9484502f2f448dc093",
+    "prompt_token_ids": [
+      19556,
+      28,
+      905,
+      17
+    ],
+    "threads": 1,
+    "method": "One warm-up per precision, then sequential independent native processes in alternating F32/Q8 order; each process loads the checkpoint, prefills four prompt tokens, decodes four steps, and reports getrusage peak RSS."
+  },
+  "warmups": {
+    "f32": {
+      "load_ms": 299.851,
+      "prefill_tokens": 4,
+      "prefill_ms": 175.061,
+      "decode_steps": 4,
+      "decode_ms": 126.978,
+      "peak_rss_kib": 530676,
+      "mem_available_kib_before": 2364712,
+      "mem_available_kib_after": 2483404
+    },
+    "q8": {
+      "load_ms": 202.337,
+      "prefill_tokens": 4,
+      "prefill_ms": 60.466,
+      "decode_steps": 4,
+      "decode_ms": 64.147,
+      "peak_rss_kib": 137224,
+      "mem_available_kib_before": 2483404,
+      "mem_available_kib_after": 2377628
+    }
+  },
+  "samples": {
+    "f32": {
+      "runs": [
+        {
+          "load_ms": 273.224,
+          "prefill_tokens": 4,
+          "prefill_ms": 124.628,
+          "decode_steps": 4,
+          "decode_ms": 125.945,
+          "peak_rss_kib": 530680,
+          "mem_available_kib_before": 2377456,
+          "mem_available_kib_after": 2386148
+        },
+        {
+          "load_ms": 273.089,
+          "prefill_tokens": 4,
+          "prefill_ms": 129.092,
+          "decode_steps": 4,
+          "decode_ms": 127.042,
+          "peak_rss_kib": 530664,
+          "mem_available_kib_before": 2367372,
+          "mem_available_kib_after": 2365508
+        },
+        {
+          "load_ms": 265.464,
+          "prefill_tokens": 4,
+          "prefill_ms": 127.205,
+          "decode_steps": 4,
+          "decode_ms": 124.787,
+          "peak_rss_kib": 530628,
+          "mem_available_kib_before": 2365508,
+          "mem_available_kib_after": 2363724
+        },
+        {
+          "load_ms": 275.031,
+          "prefill_tokens": 4,
+          "prefill_ms": 132.728,
+          "decode_steps": 4,
+          "decode_ms": 129.439,
+          "peak_rss_kib": 530692,
+          "mem_available_kib_before": 2282652,
+          "mem_available_kib_after": 2345836
+        },
+        {
+          "load_ms": 270.085,
+          "prefill_tokens": 4,
+          "prefill_ms": 127.589,
+          "decode_steps": 4,
+          "decode_ms": 133.846,
+          "peak_rss_kib": 530756,
+          "mem_available_kib_before": 2345836,
+          "mem_available_kib_after": 2362472
+        }
+      ],
+      "summary": {
+        "load_ms": {
+          "median": 273.089,
+          "min": 265.464,
+          "max": 275.031
+        },
+        "prefill_ms": {
+          "median": 127.589,
+          "min": 124.628,
+          "max": 132.728
+        },
+        "decode_ms": {
+          "median": 127.042,
+          "min": 124.787,
+          "max": 133.846
+        },
+        "peak_rss_kib": {
+          "median": 530680,
+          "min": 530628,
+          "max": 530756
+        }
+      }
+    },
+    "q8": {
+      "runs": [
+        {
+          "load_ms": 196.329,
+          "prefill_tokens": 4,
+          "prefill_ms": 62.735,
+          "decode_steps": 4,
+          "decode_ms": 58.169,
+          "peak_rss_kib": 137224,
+          "mem_available_kib_before": 2386148,
+          "mem_available_kib_after": 2371660
+        },
+        {
+          "load_ms": 215.741,
+          "prefill_tokens": 4,
+          "prefill_ms": 59.689,
+          "decode_steps": 4,
+          "decode_ms": 57.61,
+          "peak_rss_kib": 137320,
+          "mem_available_kib_before": 2371660,
+          "mem_available_kib_after": 2367372
+        },
+        {
+          "load_ms": 197.617,
+          "prefill_tokens": 4,
+          "prefill_ms": 60.179,
+          "decode_steps": 4,
+          "decode_ms": 59.169,
+          "peak_rss_kib": 137140,
+          "mem_available_kib_before": 2363724,
+          "mem_available_kib_after": 2265460
+        },
+        {
+          "load_ms": 197.505,
+          "prefill_tokens": 4,
+          "prefill_ms": 59.287,
+          "decode_steps": 4,
+          "decode_ms": 58.028,
+          "peak_rss_kib": 137208,
+          "mem_available_kib_before": 2265460,
+          "mem_available_kib_after": 2282652
+        },
+        {
+          "load_ms": 209.538,
+          "prefill_tokens": 4,
+          "prefill_ms": 57.167,
+          "decode_steps": 4,
+          "decode_ms": 58.838,
+          "peak_rss_kib": 137172,
+          "mem_available_kib_before": 2362472,
+          "mem_available_kib_after": 2372744
+        }
+      ],
+      "summary": {
+        "load_ms": {
+          "median": 197.617,
+          "min": 196.329,
+          "max": 215.741
+        },
+        "prefill_ms": {
+          "median": 59.689,
+          "min": 57.167,
+          "max": 62.735
+        },
+        "decode_ms": {
+          "median": 58.169,
+          "min": 57.61,
+          "max": 59.169
+        },
+        "peak_rss_kib": {
+          "median": 137208,
+          "min": 137140,
+          "max": 137320
+        }
+      }
+    }
+  }
+}

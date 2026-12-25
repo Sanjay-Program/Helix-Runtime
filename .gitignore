@@ -2,6 +2,16 @@
 build/
 bin/
 
+# Local test binaries at repository root
+/test_cv
+/test_external_model
+/test_gemm
+/test_graph
+/test_model
+/test_quant
+/test_tensor
+/test_tree
+
 # Object files and libraries
 *.o
 *.a

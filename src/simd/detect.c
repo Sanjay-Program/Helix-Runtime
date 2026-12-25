@@ -22,17 +22,27 @@ uint32_t bdna_detect_simd(void) {
         if (max_level >= 1) {
             __get_cpuid(1, &eax, &ebx, &ecx, &edx);
             if (edx & (1 << 26)) flags |= BDNA_SIMD_SSE2;
-            if (ecx & (1 << 28)) flags |= BDNA_SIMD_AVX;
-            if (ecx & (1 << 12)) flags |= BDNA_SIMD_FMA;
-        }
-        if (max_level >= 7) {
-            __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx);
-            if (ebx & (1 << 5))  flags |= BDNA_SIMD_AVX2;
-            if (ebx & (1 << 16)) flags |= BDNA_SIMD_AVX512F;
-            if (ebx & (1 << 17)) flags |= BDNA_SIMD_AVX512DQ;
-            if (ebx & (1 << 30)) flags |= BDNA_SIMD_AVX512BW;
-            if (ecx & (1 << 1))  flags |= BDNA_SIMD_AVX512VL;
-            if (edx & (1 << 24)) flags |= BDNA_SIMD_AMX;
+            if ((ecx & (1U << 27)) && (ecx & (1U << 28))) {
+                unsigned int xcr0_low, xcr0_high;
+                __asm__ volatile ("xgetbv"
+                                  : "=a"(xcr0_low), "=d"(xcr0_high)
+                                  : "c"(0));
+                uint64_t xcr0 = ((uint64_t)xcr0_high << 32) | xcr0_low;
+                if ((xcr0 & UINT64_C(0x6)) == UINT64_C(0x6)) {
+                    flags |= BDNA_SIMD_AVX;
+                    if (ecx & (1U << 12)) flags |= BDNA_SIMD_FMA;
+                    if (max_level >= 7) {
+                        __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx);
+                        if (ebx & (1U << 5)) flags |= BDNA_SIMD_AVX2;
+                        if ((xcr0 & UINT64_C(0xe6)) == UINT64_C(0xe6)) {
+                            if (ebx & (1U << 16)) flags |= BDNA_SIMD_AVX512F;
+                            if (ebx & (1U << 17)) flags |= BDNA_SIMD_AVX512DQ;
+                            if (ebx & (1U << 30)) flags |= BDNA_SIMD_AVX512BW;
+                            if (ecx & (1U << 1)) flags |= BDNA_SIMD_AVX512VL;
+                        }
+                    }
+                }
+            }
         }
     }
 #elif defined(__aarch64__)
@@ -50,7 +60,7 @@ uint32_t bdna_detect_simd(void) {
 }
 
 const char* bdna_simd_name(uint32_t flags) {
-    static char buf[256];
+    static _Thread_local char buf[256];
     buf[0] = '\0';
     if (flags & BDNA_SIMD_AVX512F)  strcat(buf, "AVX-512F ");
     if (flags & BDNA_SIMD_AVX512VL) strcat(buf, "AVX-512VL ");

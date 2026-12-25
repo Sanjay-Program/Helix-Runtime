@@ -1,5 +1,14 @@
 # BDNA Architecture v2.0
 
+> **Correction note (2026-12-25):** This file is retained as design history.
+> Statements below such as "Full OpenCV replacement", "stub for v2.1", and
+> the list of modules under `src/backends/` and `src/formats/` do not describe
+> verified current status. Use
+> [architecture/overview.md](architecture/overview.md),
+> [BDNA_CURRENT_STATE_AUDIT.md](BDNA_CURRENT_STATE_AUDIT.md), and
+> [architecture/IMPLEMENTATION_INVENTORY.md](architecture/IMPLEMENTATION_INVENTORY.md)
+> for evidence-based status. This file is kept for historical context only.
+
 ## Fixes from v1 Review
 
 1. **BDNA_SIMD_FMA** - Properly declared in enum

@@ -13,7 +13,9 @@ HEADER = f"""/*
  * =========================================================================== 
  */
 #include "bdna.h"
+#if defined(__AVX2__)
 #include <immintrin.h>
+#endif
 """
 
 OPS = {
@@ -66,15 +68,31 @@ def generate_avx2_elementwise(op_name, intrinsic, unroll_factor=4):
     
     return func_name, code
 
+def generate_scalar_elementwise(op_name):
+    func_name = f"bdna_gen_{op_name}_f32_avx2"
+    scalar_op = {"add": "+", "mul": "*", "sub": "-", "div": "/"}[op_name]
+    return (
+        f"void {func_name}(const float* a, const float* b, float* out, size_t n) {{\n"
+        "    for (size_t i = 0; i < n; i++) {\n"
+        f"        out[i] = a[i] {scalar_op} b[i];\n"
+        "    }\n"
+        "}\n\n"
+    )
+
 def main():
     target_file = os.path.join(os.path.dirname(__file__), "..", "simd", "generated_kernels.c")
     
     with open(target_file, "w") as f:
         f.write(HEADER)
+        f.write("#if defined(__AVX2__)\n")
         
         for op, intrinsic in OPS.items():
             _, code = generate_avx2_elementwise(op, intrinsic, unroll_factor=4)
             f.write(code)
+        f.write("#else\n")
+        for op in OPS:
+            f.write(generate_scalar_elementwise(op))
+        f.write("#endif\n")
             
     print(f"[BDNA Meta-Compiler] Generated {len(OPS)} highly unrolled SIMD kernels at: {target_file}")
 

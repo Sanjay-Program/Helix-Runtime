@@ -1,6 +1,6 @@
 # Model Execution Audit
 
-Audit updated 2026-12-01 after Phase 3 reference validation.
+Audit updated 2026-12-01 after Phase 2 SmolLM reference validation.
 
 ## Verified execution paths
 
@@ -8,17 +8,21 @@ Audit updated 2026-12-01 after Phase 3 reference validation.
 |---|---|---|
 | BDM1 model/config API | TESTED | F32 configuration and package lifecycle regression test; existing `bdna_native_model_load` API remains unchanged |
 | TinyStories external weights | VERIFIED AGAINST REFERENCE | Actual F32 Safetensors weights at revision `c98f8cbf60000d9127ae351370ecabf0d9b0e0e2`; all 43 expected named tensors and shapes are required |
-| Safetensors container subset | TESTED | Header, shape, dtype, contiguous offsets, file bounds, dimension multiplication, tensor count, and finite F32 values are checked before model creation |
+| Safetensors container subset | TESTED | Header, shape, dtype, contiguous offsets, file bounds, dimension multiplication, tensor count, and finite F32 values are checked; tensors load directly without a checkpoint-sized temporary BDM1 file |
 | Architecture | VERIFIED AGAINST REFERENCE | Five pre-LayerNorm blocks, width 128, four attention heads, head width 32, interleaved RoPE, GELU MLP, residual connections, final LayerNorm, tied embedding/output matrix |
 | Tokenizer | VERIFIED AGAINST REFERENCE | The model maps each UTF-8 byte directly to token IDs 0–255; decoding returns the original bytes |
 | Prefill and logits | VERIFIED AGAINST REFERENCE | Fixed prompts compare the final prompt-token logits against the pinned PyTorch implementation |
 | KV cache | VERIFIED AGAINST REFERENCE | Up to eight sequential single-token decode steps per prompt compared against full-prefix PyTorch recomputation; the 255-byte boundary case runs one cache step |
 | Greedy generation | TESTED | Native Python and C API generation, deterministic output, and per-step greedy token agreement with the reference |
 | Sampling | TESTED, LIMITED | Temperature, top-k, and top-p sampling are implemented; seeded reproducibility and invalid temperature/top-p are regression-tested, but sampled token streams are not compared across RNG implementations |
-| Memory limits | TESTED, LIMITED | The adapter validates F32 tensor/model working-set sizes against `memory_limit_bytes`; 32 MiB TinyStories limit and insufficient file budget are tested |
+| Memory limits | TESTED, LIMITED | F32 and Q8 loaders validate weight storage, KV cache, and conservative scratch against `memory_limit_bytes`; Q8 passes a 256 MiB budget that rejects F32 for SmolLM |
 | C/Python lifecycle | TESTED | C API model/tokenizer/context use and Python `ctypes` model load, logits, generation, reset, and byte decoding |
+| SmolLM 135M Llama execution | VERIFIED AGAINST REFERENCE | Exact pinned F32 Safetensors checkpoint; 30-layer GQA/SwiGLU model, tied embeddings, reset/replay equality, and context overflow rejection |
+| Hugging Face BPE tokenizer | VERIFIED AGAINST REFERENCE | Pinned tokenizer JSON; 12 C/Python API token-ID comparisons and byte-exact decode round trips, including Unicode, digits, whitespace, contractions, and special tokens |
+| SmolLM F32/Q8 performance | MEASURED, DIRECTIONAL | Five sequential one-thread samples; F32/Q8 median load 273.1/197.6 ms, four-token prefill 127.6/59.7 ms, four cached decode steps 127.0/58.2 ms, prompt-process peak RSS 530,680/137,208 KiB |
 | GGUF / other model formats | UNSUPPORTED | No GGUF parser or adapter is implemented |
-| Quantized pretrained models | UNSUPPORTED | The existing tensor quantization tests do not establish quantized LLM weight loading or execution |
+| SmolLM Q8 execution | VERIFIED AGAINST REFERENCE, LIMITED | Opt-in symmetric per-output-row INT8 matrices, F32 row scales/norms/activations/KV, BDQ8 v1 round-trip; only the pinned SmolLM checkpoint has quality evidence |
+| INT4 / other quantized models | UNSUPPORTED | No INT4 model loading/execution or Q8 support for TinyStories/other Llama checkpoints |
 | Batch/continuous serving | UNSUPPORTED | One mutable context per model; no continuous batching, streaming, or multi-user cache |
 
 ## Exact TinyStories adapter
@@ -37,13 +41,49 @@ The model has no `config.json` or tokenizer JSON in the published files. The exp
 
 1. Select the explicit TinyStories adapter configuration; essential values are not defaulted.
 2. Read Safetensors header and require the complete 43-tensor name/shape set, F32 dtypes, non-overlapping in-range tensor offsets, and bounded size calculations.
-3. Convert the supported checkpoint subset into the existing BDM1 reader through a temporary file; the model owns loaded tensor/cache/scratch allocations afterward.
+3. Validate tensor metadata, then read each Safetensors tensor directly into its model-owned F32 buffer; the opt-in Q8 path reads one matrix row at a time and stores quantized bytes and scales.
 4. Encode the UTF-8 prompt as its original byte IDs; no normalization or special-token insertion occurs.
 5. Prefill executes each prompt byte and writes each layer's K/V entries.
 6. Decode executes one byte at the tracked position using the retained KV cache and returns next-token logits.
-7. Reset clears positions and cache contents before an unrelated prompt; destroy releases model-owned storage.
+7. Reset invalidates positions/logits without clearing the full K/V allocation; every entry is overwritten before it can be read by a new prefill. Destroy releases model-owned storage.
 
-The conversion currently performs extra file I/O and memory copies; zero-copy/mmap loading is not claimed.
+The loader removes full-checkpoint temporary-file conversion but still copies
+F32 tensor data once into model-owned buffers. Zero-copy/mmap loading is not
+claimed.
+
+## SmolLM Llama adapter
+
+The optional Llama path supports Hugging Face Llama-format F32 Safetensors. It maps the checkpoint's embedding, norm, attention, and MLP names to the existing native tensors, validates their shapes, and uses the embedding as the output projection when tied weights omit `lm_head.weight`. Inference uses RMSNorm, grouped-query attention, split-half RoPE, SwiGLU, residuals, and an F32 KV cache.
+
+The first reference-verified checkpoint is [`HuggingFaceTB/SmolLM-135M`](https://huggingface.co/HuggingFaceTB/SmolLM-135M/tree/1d461723eec654e65efdc40cf49301c89c0c92f4), pinned at `1d461723eec654e65efdc40cf49301c89c0c92f4` (Apache-2.0). It has a 49,152-token vocabulary, hidden width 576, 30 layers, 9 Q / 3 KV heads, head dimension 64, 1,536-wide MLP, and 2,048-token context. Its F32 checkpoint is 538,090,408 bytes (SHA-256 `c7a387d6fe81ca6dd304aeb809bda3932ff1bbef3ca41c9484502f2f448dc093`); the config imposes a 1 GiB working-set budget. At full context, the F32 KV cache is approximately 90 MiB.
+
+The native tokenizer reads the Hugging Face `tokenizer.json` directly. Its supported pipeline is ByteLevel BPE with individual-digit pretokenization; PCRE2 provides the Unicode-aware GPT-2 pretokenization expression. It handles byte-to-Unicode mapping, merge ranks, added special tokens, and UTF-8 decode. Other tokenizer pipelines and unsupported Llama features (RoPE scaling, attention/MLP biases, and non-SiLU activations) are rejected; only the pinned SmolLM checkpoint has reference parity evidence.
+
+The test uses the pinned tokenizer and Transformers model with F32 weights. It checks 12 tokenizer cases and exact round trips, then four prompts covering 53 prefill/decode logit vectors against full-prefix CPU inference. Maximum absolute logit error is `1.0299683e-4`, mean absolute error `6.5944559e-6`, and top-1 agreement is `53/53`; token IDs and greedy next-token choices must agree. The reference gate is `2e-4`.
+
+Five sequential single-process benchmark samples per precision were captured
+after a warm-up, alternating F32/Q8 order, one thread, the four-token prompt
+`Hello, world!`, and four decode steps. Median F32/Q8 load was 273.1/197.6 ms,
+prefill 127.6/59.7 ms, cached decode 127.0/58.2 ms, and prompt-process peak
+RSS 530,680/137,208 KiB. These are directional measurements on a shared
+machine; the Phase 2 comparison used a different reset implementation. See
+the [raw samples](../../benchmarks/results/phase3_memory/smollm_f32_q8_benchmark.json).
+
+## Q8 weight-only path
+
+The Q8 loader quantizes every two-dimensional matrix row to signed INT8 with
+one F32 scale per output row; all one-dimensional norms stay F32. Activations
+and K/V cache remain F32. `BDQ8` v1 persists this representation and is tested
+for one-token exact inference round-trip and malformed-header rejection.
+
+The pinned F32 Transformers reference was compared with Q8 for four prompts
+and 53 full-vocabulary logit vectors. Q8 logit top-1 agreement was 48/53,
+maximum/mean absolute error was 11.769022/0.40602298, prompt-level perplexity
+increased 7.36%, and tested greedy continuation matched for 16/16 decode
+steps. This is limited quality evidence, not general quantized-model
+compatibility. See [quantization design](./PHASE3_QUANTIZATION.md),
+[results](../benchmarks/QUANTIZATION_RESULTS.md), and
+[INT4 feasibility](./PHASE3_INT4_FEASIBILITY.md).
 
 ## Reference comparison
 
@@ -53,10 +93,15 @@ Across 38 logit vectors / 9,728 values: maximum absolute error `1.7166138e-5`, m
 
 ## Known limitations
 
-- Only CPU F32 execution of this single fixed byte-GPT configuration is verified.
+- CPU F32 execution is reference-verified for the exact TinyStories and SmolLM checkpoints above; no other model checkpoint has equivalent parity evidence.
 - Safetensors F16/BF16/integer/quantized types, sharded files, arbitrary architectures, and general tokenizer assets are rejected or unsupported.
 - The legacy external-loader API still returns `NULL`; `bdna_native_model_load_safetensors_ex` additionally returns a status and optional caller-owned diagnostic buffer. Parser diagnostics classify I/O, memory-budget, shape, dtype, and corrupt-file failures; failures inside the final converted-model validation remain grouped as corrupt/validation failures.
 - Generation has no streaming interface, repetition penalty, continuous batching, or configurable worker-thread count.
-- Reset currently clears the allocated KV arrays; contexts are mutable and not safe for concurrent calls on the same model.
-- The project-wide `-march=native` build flag means portability of the complete library binary to CPUs lacking this host's instruction set was not verified.
-- TinyStories is English story-oriented. Byte-tokenizer parity on Tamil/emoji is a tokenizer property, not evidence of multilingual language quality.
+- Reset invalidates the logical cache length and logits without clearing the
+  allocated KV arrays; contexts are mutable and not safe for concurrent calls
+  on the same model.
+- Phase 4 removed project-wide `-march=native` and isolated AVX2/FMA
+  compilation. Runtime fallback on a non-AVX2 machine and non-x86 model
+  execution remain unverified.
+- SmolLM config/parser support does not establish parity for every Llama-family model; architecture options outside the tested path remain unsupported.
+- TinyStories is English story-oriented. Tokenizer parity on Tamil/emoji is a tokenizer property, not evidence of multilingual language quality.

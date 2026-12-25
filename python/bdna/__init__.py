@@ -927,6 +927,7 @@ class ModelConfig(Structure):
         ("rms_norm_eps", c_float),
         ("rope_theta", c_float),
         ("memory_limit_bytes", ctypes.c_uint64),
+        ("tie_word_embeddings", c_int),
     ]
 
 class GenerationConfig(Structure):
@@ -965,6 +966,8 @@ if _bdna:
     _bdna.bdna_model_get_logits.restype = c_int
     _bdna.bdna_model_tokenizer_load.argtypes = [c_char_p]
     _bdna.bdna_model_tokenizer_load.restype = c_void_p
+    _bdna.bdna_model_tokenizer_load_huggingface.argtypes = [c_char_p]
+    _bdna.bdna_model_tokenizer_load_huggingface.restype = c_void_p
     _bdna.bdna_model_tokenizer_byte_level_create.restype = c_void_p
     _bdna.bdna_model_tokenizer_destroy.argtypes = [c_void_p]
     _bdna.bdna_model_tokenizer_encode.argtypes = [
@@ -1022,6 +1025,17 @@ class NativeModel:
         if not self._ptr:
             raise RuntimeError("Failed to load native model weights")
 
+    def _ensure_open(self):
+        if not getattr(self, "_ptr", None):
+            raise RuntimeError("Native model is closed")
+
+    def __enter__(self):
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
     @classmethod
     def tinystories(cls, weights_path):
         if not _bdna:
@@ -1037,21 +1051,26 @@ class NativeModel:
         return instance
 
     def reset(self):
+        self._ensure_open()
         if _bdna.bdna_model_reset(self._ptr) != 0:
             raise RuntimeError("Failed to reset model")
 
     def prefill(self, token_ids):
+        self._ensure_open()
         data = (c_int * len(token_ids))(*token_ids)
         if _bdna.bdna_model_prefill(self._ptr, data, len(token_ids)) != 0:
             raise RuntimeError("Failed to prefill model")
 
     def decode(self, token_id):
+        self._ensure_open()
         output = c_int()
         if _bdna.bdna_model_decode(self._ptr, token_id, ctypes.byref(output)) != 0:
             raise RuntimeError("Failed to decode model token")
         return output.value
 
     def generate(self, tokenizer, prompt_ids, generation=None):
+        self._ensure_open()
+        tokenizer._ensure_open()
         if generation is None:
             generation = GenerationConfig(0.0, 0, 1.0, 64, 1)
         prompt = (c_int * len(prompt_ids))(*prompt_ids)
@@ -1067,6 +1086,7 @@ class NativeModel:
         return list(generated[:count.value])
 
     def get_logits(self):
+        self._ensure_open()
         logits = (c_float * self.config.vocabulary_size)()
         status = _bdna.bdna_model_get_logits(
             self._ptr, logits, self.config.vocabulary_size
@@ -1091,6 +1111,17 @@ class NativeTokenizer:
         if not self._ptr:
             raise RuntimeError("Failed to load tokenizer vocabulary")
 
+    def _ensure_open(self):
+        if not getattr(self, "_ptr", None):
+            raise RuntimeError("Native tokenizer is closed")
+
+    def __enter__(self):
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
     @classmethod
     def byte_level(cls):
         if not _bdna:
@@ -1101,7 +1132,22 @@ class NativeTokenizer:
             raise RuntimeError("Failed to create byte-level tokenizer")
         return instance
 
+    @classmethod
+    def from_huggingface(cls, tokenizer_json):
+        if not _bdna:
+            raise RuntimeError("BDNA shared library is unavailable")
+        instance = cls.__new__(cls)
+        instance._ptr = _bdna.bdna_model_tokenizer_load_huggingface(
+            os.fsencode(tokenizer_json)
+        )
+        if not instance._ptr:
+            raise RuntimeError(
+                "Failed to load supported Hugging Face byte-level BPE tokenizer"
+            )
+        return instance
+
     def encode(self, text, capacity=4096):
+        self._ensure_open()
         output = (c_int * capacity)()
         count = c_size_t()
         status = _bdna.bdna_model_tokenizer_encode(
@@ -1113,6 +1159,7 @@ class NativeTokenizer:
         return list(output[:count.value])
 
     def decode(self, token_ids):
+        self._ensure_open()
         data = (c_int * len(token_ids))(*token_ids)
         output = c_void_p()
         status = _bdna.bdna_model_tokenizer_decode(
@@ -1126,6 +1173,7 @@ class NativeTokenizer:
             _bdna.bdna_model_string_free(output)
 
     def decode_bytes(self, token_ids):
+        self._ensure_open()
         data = (c_int * len(token_ids))(*token_ids)
         output = c_void_p()
         output_size = c_size_t()

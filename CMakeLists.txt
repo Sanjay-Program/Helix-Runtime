@@ -15,17 +15,29 @@ set(BDNA_TINYSTORIES_MODEL "" CACHE FILEPATH
     "Path to an external TinyStories model.safetensors checkpoint")
 set(BDNA_TINYSTORIES_REFERENCE_DIR "" CACHE PATH
     "Directory containing the pinned TinyStories gpt.py reference implementation")
+set(BDNA_LLAMA_MODEL "" CACHE FILEPATH
+    "Path to an external Llama-family F32 Safetensors checkpoint")
+set(BDNA_LLAMA_CONFIG "" CACHE FILEPATH
+    "Path to the checkpoint's Hugging Face config.json")
+set(BDNA_LLAMA_REFERENCE_DIR "" CACHE PATH
+    "Directory containing the pinned Llama-family tokenizer assets")
 
 # Compiler flags
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -O3 -fPIC -ffast-math")
 set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} -g -O0 -fsanitize=address")
 set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -O3 -DNDEBUG -ffast-math -funroll-loops -fomit-frame-pointer")
 
-# Detect architecture and SIMD
+# Compile portable code for the compiler's default target. Keep AVX2 code in
+# target-specific translation units and select it only after runtime checks.
+set(BDNA_BUILD_AVX2_KERNELS OFF)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -march=native")
-elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -march=armv8.2-a+fp16+dotprod")
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        set(BDNA_BUILD_AVX2_KERNELS ON)
+        set_source_files_properties(
+            src/simd/simd_avx2.c
+            src/simd/generated_kernels.c
+            PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+    endif()
 endif()
 
 if(BDNA_USE_OPENMP)
@@ -33,6 +45,11 @@ if(BDNA_USE_OPENMP)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fopenmp")
 endif()
 find_package(Threads REQUIRED)
+find_path(PCRE2_INCLUDE_DIR pcre2.h)
+find_library(PCRE2_8_LIBRARY NAMES pcre2-8)
+if(NOT PCRE2_INCLUDE_DIR OR NOT PCRE2_8_LIBRARY)
+    message(FATAL_ERROR "PCRE2 8-bit development files are required")
+endif()
 
 # Source files
 set(BDNA_CORE_SRC
@@ -82,12 +99,20 @@ set(BDNA_CORE_SRC
 # Static library
 add_library(bdna_static STATIC ${BDNA_CORE_SRC})
 target_include_directories(bdna_static PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(bdna_static PRIVATE ${PCRE2_INCLUDE_DIR})
+target_link_libraries(bdna_static PUBLIC ${PCRE2_8_LIBRARY})
 set_target_properties(bdna_static PROPERTIES OUTPUT_NAME bdna)
 
 # Shared library
 add_library(bdna_shared SHARED ${BDNA_CORE_SRC})
 target_include_directories(bdna_shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(bdna_shared PRIVATE ${PCRE2_INCLUDE_DIR})
+target_link_libraries(bdna_shared PUBLIC ${PCRE2_8_LIBRARY})
 set_target_properties(bdna_shared PROPERTIES OUTPUT_NAME bdna)
+if(BDNA_BUILD_AVX2_KERNELS)
+    target_compile_definitions(bdna_static PRIVATE BDNA_HAVE_AVX2_KERNELS=1)
+    target_compile_definitions(bdna_shared PRIVATE BDNA_HAVE_AVX2_KERNELS=1)
+endif()
 
 # Link math library
 find_library(MATH_LIBRARY m)
@@ -138,8 +163,16 @@ if(BDNA_BUILD_TESTS)
     target_link_libraries(test_model PRIVATE bdna_static m)
     add_test(NAME model COMMAND test_model)
 
+    add_executable(test_public_api tests/test_public_api.c)
+    target_link_libraries(test_public_api PRIVATE bdna_static m)
+    add_test(NAME public_api COMMAND test_public_api)
+
     add_executable(test_external_model tests/test_external_model.c)
     target_link_libraries(test_external_model PRIVATE bdna_static m)
+    add_executable(test_llama_model tests/test_llama_model.c)
+    target_link_libraries(test_llama_model PRIVATE bdna_static m)
+    add_executable(test_llama_quantized tests/test_llama_quantized.c)
+    target_link_libraries(test_llama_quantized PRIVATE bdna_static m)
     add_executable(test_safetensors tests/test_safetensors.c)
     target_link_libraries(test_safetensors PRIVATE bdna_static m)
     if(BDNA_TINYSTORIES_MODEL)
@@ -179,6 +212,42 @@ if(BDNA_BUILD_TESTS)
                 SKIP_RETURN_CODE 77)
         endif()
     endif()
+    if(BDNA_LLAMA_MODEL OR BDNA_LLAMA_CONFIG OR BDNA_LLAMA_REFERENCE_DIR)
+        if(NOT BDNA_LLAMA_MODEL OR NOT BDNA_LLAMA_CONFIG OR
+           NOT BDNA_LLAMA_REFERENCE_DIR)
+            message(FATAL_ERROR
+                "Set BDNA_LLAMA_MODEL, BDNA_LLAMA_CONFIG, and "
+                "BDNA_LLAMA_REFERENCE_DIR together")
+        endif()
+        find_package(Python3 COMPONENTS Interpreter REQUIRED)
+        add_test(NAME llama_smollm_reference
+            COMMAND ${Python3_EXECUTABLE}
+                "${CMAKE_SOURCE_DIR}/tests/reference_smollm.py"
+                --binary $<TARGET_FILE:test_llama_model>
+                --library $<TARGET_FILE:bdna_shared>
+                --weights "${BDNA_LLAMA_MODEL}"
+                --config "${BDNA_LLAMA_CONFIG}"
+                --reference-dir "${BDNA_LLAMA_REFERENCE_DIR}")
+        set_tests_properties(llama_smollm_reference PROPERTIES
+            ENVIRONMENT "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;PYTHONPATH=${CMAKE_SOURCE_DIR}/python"
+            TIMEOUT 900)
+        add_test(NAME llama_smollm_q8_format
+            COMMAND test_llama_quantized
+                "${BDNA_LLAMA_MODEL}" "${BDNA_LLAMA_CONFIG}"
+                "${CMAKE_CURRENT_BINARY_DIR}/smollm-test.bdq8")
+        add_test(NAME llama_smollm_q8_quality
+            COMMAND ${Python3_EXECUTABLE}
+                "${CMAKE_SOURCE_DIR}/tests/reference_smollm.py"
+                --binary $<TARGET_FILE:test_llama_model>
+                --library $<TARGET_FILE:bdna_shared>
+                --weights "${BDNA_LLAMA_MODEL}"
+                --config "${BDNA_LLAMA_CONFIG}"
+                --reference-dir "${BDNA_LLAMA_REFERENCE_DIR}"
+                --native-q8)
+        set_tests_properties(llama_smollm_q8_quality PROPERTIES
+            ENVIRONMENT "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;PYTHONPATH=${CMAKE_SOURCE_DIR}/python"
+            TIMEOUT 900)
+    endif()
 
     add_executable(test_tree tests/test_tree.c)
     target_link_libraries(test_tree bdna_static)
@@ -206,6 +275,33 @@ endif()
 add_executable(test_universal tests/test_universal.c)
 target_link_libraries(test_universal PRIVATE bdna_static pthread m)
 
+# Release defines NDEBUG, but test checks must remain active in every build type.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    foreach(test_target IN ITEMS
+            test_tensor
+            test_memory
+            test_thread
+            test_gemm
+            test_graph
+            test_quant
+            test_model
+            test_public_api
+            test_external_model
+            test_llama_model
+            test_llama_quantized
+            test_safetensors
+            test_tree
+            test_cv
+            test_scikit
+            test_unification
+            test_benchmark
+            test_universal)
+        if(TARGET ${test_target})
+            target_compile_options(${test_target} PRIVATE -UNDEBUG)
+        endif()
+    endforeach()
+endif()
+
 add_executable(bench_cv_processing tests/bench_cv_processing.c)
 target_link_libraries(bench_cv_processing bdna_static pthread m)
 
@@ -228,6 +324,9 @@ if(BDNA_BUILD_BENCHMARKS)
 
     add_executable(bench_external_model benchmarks/bench_external_model.c)
     target_link_libraries(bench_external_model PRIVATE bdna_static m)
+
+    add_executable(phase3_memory_probe benchmarks/phase3_memory_probe.c)
+    target_link_libraries(phase3_memory_probe PRIVATE bdna_static m)
 endif()
 
 # --- BENCHMARKS (Phase 16) ---
