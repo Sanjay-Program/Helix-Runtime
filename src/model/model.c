@@ -25,7 +25,9 @@ _Static_assert(sizeof(float) == sizeof(uint32_t) && FLT_RADIX == 2 &&
 static int f32_is_finite(float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
-    return (bits & UINT32_C(0x7f800000)) != UINT32_C(0x7f800000);
+    /* Keep the bit test observable when -ffast-math implies finite math. */
+    volatile uint32_t observed = bits;
+    return (observed & UINT32_C(0x7f800000)) != UINT32_C(0x7f800000);
 }
 
 typedef struct {
