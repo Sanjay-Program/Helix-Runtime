@@ -502,4 +502,4 @@ void bdna_deinit(void) {
     bdna_memory_deinit();
 }
 
-const char* bdna_version(void) { return "2.0.0"; }
+const char* bdna_version(void) { return "0.1.0-experimental"; }

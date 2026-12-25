@@ -29,10 +29,9 @@ All notable changes to BDNA are recorded in this file. The format follows
   `model.c` with `-FLT_MAX` / integer-bit finite checks safe under
   `-ffast-math`, and fixed a relative link in `docs/architecture/cpu_backends.md`.
 
-## [0.1.0-experimental] — not released
+## [0.1.0-experimental] — 2026-12-25
 
-This is a prepared release identifier. No tag or GitHub release has been
-published from this repository. See
+Initial experimental public pre-release. See
 [docs/release/RELEASE_NOTES_v0.1.0-experimental.md](docs/release/RELEASE_NOTES_v0.1.0-experimental.md)
 and [docs/release/RELEASE_CHECKLIST.md](docs/release/RELEASE_CHECKLIST.md).
 

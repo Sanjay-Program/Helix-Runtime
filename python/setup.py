@@ -42,7 +42,7 @@ class CMakeBuild(build_ext):
 
 setup(
     name="bdna",
-    version="2.0.0",
+    version="0.1.0-experimental",
     description="Experimental ctypes bindings for the BDNA native C17 inference runtime",
     author="Sanjay Murugadoss",
     packages=find_packages(),
