@@ -1,0 +1,132 @@
+#ifndef BDNA_QWEN3_H
+#define BDNA_QWEN3_H
+
+#include "bdna_gguf.h"
+#include "bdna_qwen_quant.h"
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct bdna_qwen3_tokenizer bdna_qwen3_tokenizer_t;
+typedef struct bdna_qwen3_model bdna_qwen3_model_t;
+
+typedef enum {
+    BDNA_KV_F32 = 0,
+    BDNA_KV_F16 = 1
+} bdna_kv_type_t;
+
+typedef enum {
+    BDNA_ATTN_STANDARD = 0,
+    BDNA_ATTN_ONLINE   = 1
+} bdna_attn_mode_t;
+
+typedef struct {
+    int n_layers;
+    int hidden_size;
+    int intermediate_size;
+    int n_heads;
+    int n_kv_heads;
+    int head_dim;
+    int q_dim;
+    int kv_dim;
+    int vocab_size;
+    int model_context_length;
+    int active_context_length;
+    int bos_token_id;
+    int eos_token_id;
+    int pad_token_id;
+    float rms_norm_eps;
+    float rope_theta;
+    int tied_embeddings;
+    bdna_kv_type_t kv_type;
+} bdna_qwen3_config_t;
+
+typedef struct {
+    int ctx_size;                    /* 0 -> default 2048 */
+    int n_threads;                   /* 0 -> default 2 */
+    int batch_size;                  /* 0 -> default 16 (prefill batch chunk) */
+    uint64_t memory_limit_mb;        /* 0 -> unlimited */
+    int force_scalar;                /* legacy shortcut -> BDNA_QKERNEL_SCALAR */
+    int disable_repack;              /* 1 -> mmap direct (no p16 repacking) */
+    bdna_qkernel_mode_t kernel_mode; /* AUTO / SCALAR / AVX2_F32 / AVX2_I8 / VNNI */
+    bdna_kv_type_t kv_type;          /* BDNA_KV_F32 or BDNA_KV_F16 */
+    bdna_attn_mode_t attn_mode;      /* BDNA_ATTN_STANDARD or BDNA_ATTN_ONLINE */
+} bdna_qwen3_load_opts_t;
+
+typedef struct {
+    float temperature;
+    float top_p;
+    int top_k;
+    int max_tokens;
+    uint64_t seed;
+} bdna_qwen3_sample_opts_t;
+
+typedef struct {
+    uint64_t kv_cache_bytes;
+    uint64_t scratch_bytes;
+    uint64_t rope_bytes;
+    uint64_t total_alloc_bytes;
+    size_t model_file_bytes;
+    size_t n_threads;
+    int ctx_size;
+    int batch_size;
+    bdna_kv_type_t kv_type;
+    bdna_qkernel_mode_t active_kernel;
+} bdna_qwen3_mem_stats_t;
+
+/* Tokenizer loaded directly from tokenizer.ggml.* GGUF metadata. */
+bdna_status_t bdna_qwen3_tokenizer_load(const bdna_gguf_t* gguf,
+                                        bdna_qwen3_tokenizer_t** out,
+                                        char* err, size_t err_cap);
+void bdna_qwen3_tokenizer_destroy(bdna_qwen3_tokenizer_t* tok);
+int bdna_qwen3_tokenizer_vocab_size(const bdna_qwen3_tokenizer_t* tok);
+int bdna_qwen3_tokenizer_eos_id(const bdna_qwen3_tokenizer_t* tok);
+int bdna_qwen3_tokenizer_im_end_id(const bdna_qwen3_tokenizer_t* tok);
+int bdna_qwen3_tokenizer_is_special_stop(const bdna_qwen3_tokenizer_t* tok, int id);
+bdna_status_t bdna_qwen3_tokenizer_encode(const bdna_qwen3_tokenizer_t* tok,
+                                          const char* text, int parse_special,
+                                          int* out_ids, size_t cap, size_t* out_n);
+bdna_status_t bdna_qwen3_tokenizer_decode_piece(const bdna_qwen3_tokenizer_t* tok,
+                                                int token_id, char* out,
+                                                size_t cap, size_t* out_len);
+bdna_status_t bdna_qwen3_tokenizer_decode(const bdna_qwen3_tokenizer_t* tok,
+                                          const int* ids, size_t n,
+                                          char* out, size_t cap, size_t* out_len);
+
+/* Model lifecycle */
+bdna_status_t bdna_qwen3_load(const char* gguf_path,
+                              const bdna_qwen3_load_opts_t* opts,
+                              bdna_qwen3_model_t** out,
+                              char* err, size_t err_cap);
+void bdna_qwen3_destroy(bdna_qwen3_model_t* model);
+const bdna_qwen3_config_t* bdna_qwen3_config(const bdna_qwen3_model_t* model);
+const bdna_qwen3_tokenizer_t* bdna_qwen3_tokenizer(const bdna_qwen3_model_t* model);
+void bdna_qwen3_mem_stats(const bdna_qwen3_model_t* model,
+                          bdna_qwen3_mem_stats_t* stats);
+
+/* Inference */
+void bdna_qwen3_reset(bdna_qwen3_model_t* model);
+int bdna_qwen3_pos(const bdna_qwen3_model_t* model);
+void bdna_qwen3_set_pos(bdna_qwen3_model_t* model, int pos);
+bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* model, int token_id,
+                                 int pos, const float** out_logits);
+bdna_status_t bdna_qwen3_prefill(bdna_qwen3_model_t* model,
+                                 const int* token_ids, size_t count,
+                                 const float** out_logits);
+/* Batched prefill returning logits for ALL `count` tokens into out_logits_batch
+ * (size count * vocab_size floats). Used for lossless n-gram speculative verify. */
+bdna_status_t bdna_qwen3_prefill_logits(bdna_qwen3_model_t* model,
+                                        const int* token_ids, size_t count,
+                                        float* out_logits_batch);
+int bdna_qwen3_sample(const float* logits, int vocab_size,
+                      const bdna_qwen3_sample_opts_t* opts,
+                      uint64_t* rng_state);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* BDNA_QWEN3_H */
