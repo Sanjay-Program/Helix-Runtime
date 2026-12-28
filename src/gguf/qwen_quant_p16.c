@@ -163,7 +163,6 @@ static void gemv_q4k_p16(const bdna_q4k_p16_t* wp, const bdna_ggml_q8_k_t* x,
         const bdna_q4k_p16_t* qp = wp + p * nb;
         for (size_t b = 0; b < nb; b++) {
             const bdna_q4k_p16_t* q = qp + b;
-            if (b + 1 < nb) _mm_prefetch((const char*)(q + 1), _MM_HINT_T0);
             const int32_t* xp = (const int32_t*)x[b].qs;
             __m512i si = _mm512_setzero_si512(), mi = _mm512_setzero_si512();
             for (int pair = 0; pair < 4; pair++) {
@@ -362,22 +361,8 @@ static void gemv_q6k_p16_dst(const bdna_q6k_p16_t* wp, const bdna_ggml_q8_k_t* x
     for (size_t p = p0; p < p1; p++) {
         __m512 f0 = _mm512_setzero_ps();
         const bdna_q6k_p16_t* qp = wp + p * nb;
-        int hint_nta = (p1 - p0 > 512);
-        if (p + 1 < p1) {
-            const char* np = (const char*)(qp + nb);
-            if (hint_nta) {
-                _mm_prefetch(np, _MM_HINT_NTA);
-                _mm_prefetch(np + 256, _MM_HINT_NTA);
-            } else {
-                _mm_prefetch(np, _MM_HINT_T0);
-            }
-        }
         for (size_t b = 0; b < nb; b++) {
             const bdna_q6k_p16_t* q = qp + b;
-            if (b + 1 < nb) {
-                if (hint_nta) _mm_prefetch((const char*)(q + 1), _MM_HINT_NTA);
-                else          _mm_prefetch((const char*)(q + 1), _MM_HINT_T0);
-            }
             const int32_t* xp = (const int32_t*)x[b].qs;
             const int16_t* bs = x[b].bsums;
             __m512i si = _mm512_setzero_si512(), sb = _mm512_setzero_si512();
