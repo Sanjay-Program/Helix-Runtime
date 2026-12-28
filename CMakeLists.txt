@@ -30,13 +30,20 @@ set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -O3 -DNDEBUG -ffast-math -fu
 # Compile portable code for the compiler's default target. Keep AVX2 code in
 # target-specific translation units and select it only after runtime checks.
 set(BDNA_BUILD_AVX2_KERNELS OFF)
+set(BDNA_BUILD_AVX512_VNNI_KERNELS OFF)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         set(BDNA_BUILD_AVX2_KERNELS ON)
         set_source_files_properties(
             src/simd/simd_avx2.c
             src/simd/generated_kernels.c
+            src/gguf/qwen_quant_avx2.c
             PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+        set(BDNA_BUILD_AVX512_VNNI_KERNELS ON)
+        set_source_files_properties(
+            src/gguf/qwen_quant_vnni.c
+            src/gguf/qwen_quant_p16.c
+            PROPERTIES COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512vl;-mavx512vnni")
     endif()
 endif()
 
@@ -93,6 +100,13 @@ set(BDNA_CORE_SRC
     src/pipeline/pipeline.c
     src/pipeline/dataloader.c
     src/model/model.c
+    src/gguf/gguf.c
+    src/gguf/qwen_quant.c
+    src/gguf/qwen_quant_avx2.c
+    src/gguf/qwen_quant_vnni.c
+    src/gguf/qwen_quant_p16.c
+    src/gguf/qwen3_tokenizer.c
+    src/gguf/qwen3.c
 )
 
 # Static library
@@ -111,6 +125,10 @@ set_target_properties(bdna_shared PROPERTIES OUTPUT_NAME bdna)
 if(BDNA_BUILD_AVX2_KERNELS)
     target_compile_definitions(bdna_static PRIVATE BDNA_HAVE_AVX2_KERNELS=1)
     target_compile_definitions(bdna_shared PRIVATE BDNA_HAVE_AVX2_KERNELS=1)
+endif()
+if(BDNA_BUILD_AVX512_VNNI_KERNELS)
+    target_compile_definitions(bdna_static PRIVATE BDNA_HAVE_AVX512_VNNI_KERNELS=1)
+    target_compile_definitions(bdna_shared PRIVATE BDNA_HAVE_AVX512_VNNI_KERNELS=1)
 endif()
 
 # Link math library
@@ -165,6 +183,20 @@ if(BDNA_BUILD_TESTS)
     add_executable(test_public_api tests/test_public_api.c)
     target_link_libraries(test_public_api PRIVATE bdna_static m)
     add_test(NAME public_api COMMAND test_public_api)
+
+    add_executable(test_gguf tests/test_gguf.c)
+    target_link_libraries(test_gguf PRIVATE bdna_static m)
+    add_test(NAME gguf COMMAND test_gguf)
+
+    add_executable(test_qwen_quant tests/test_qwen_quant.c)
+    target_link_libraries(test_qwen_quant PRIVATE bdna_static m)
+    if(BDNA_BUILD_AVX2_KERNELS)
+        target_compile_definitions(test_qwen_quant PRIVATE BDNA_HAVE_AVX2_KERNELS=1)
+    endif()
+    if(BDNA_BUILD_AVX512_VNNI_KERNELS)
+        target_compile_definitions(test_qwen_quant PRIVATE BDNA_HAVE_AVX512_VNNI_KERNELS=1)
+    endif()
+    add_test(NAME qwen_quant COMMAND test_qwen_quant)
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -336,6 +368,9 @@ if(BDNA_BUILD_BENCHMARKS)
 
     add_executable(phase3_memory_probe benchmarks/phase3_memory_probe.c)
     target_link_libraries(phase3_memory_probe PRIVATE bdna_static m)
+
+    add_executable(bench_qwen_kernels benchmarks/bench_qwen_kernels.c)
+    target_link_libraries(bench_qwen_kernels PRIVATE bdna_static m)
 endif()
 
 # --- BENCHMARKS (Phase 16) ---
@@ -352,8 +387,11 @@ target_link_libraries(example_quantize bdna_static)
 add_executable(example_pipeline examples/example_pipeline.c)
 target_link_libraries(example_pipeline bdna_static)
 
-install(TARGETS bdna_static bdna_shared
+add_executable(helix src/cli/helix_cli.c)
+target_link_libraries(helix PRIVATE bdna_static m pthread)
+
+install(TARGETS bdna_static bdna_shared helix
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin)
-install(FILES include/bdna.h include/bdna_memory.h include/bdna_model.h include/bdna_tensor.h DESTINATION include)
+install(FILES include/bdna.h include/bdna_memory.h include/bdna_model.h include/bdna_tensor.h include/bdna_gguf.h include/bdna_qwen_quant.h include/bdna_qwen3.h DESTINATION include)
