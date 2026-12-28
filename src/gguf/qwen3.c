@@ -99,9 +99,11 @@ struct bdna_qwen3_model {
     float* rope_cos;
     float* rope_sin;
 
-    /* Bounded KV-cache: either F32 or F16 (selected by cfg.kv_type). */
+    /* Dynamic bounded KV-cache: either F32 or F16 (selected by cfg.kv_type).
+     * Grows from min(ctx, 256) by doubling up to cfg.active_context_length. */
     void* k_cache;
     void* v_cache;
+    int kv_cap;
     int cur_pos;
 
     /* Decode scratch buffers (zero allocation inside decode loop). */
@@ -653,10 +655,222 @@ static void apply_rope_neox(float* vec, int n_heads, int head_dim,
     }
 }
 
+typedef struct {
+    bdna_arch_id_t id;
+    const char* name;
+    const char* meta_prefix;
+    int has_qk_norm;
+    int allow_qkv_bias;
+} qwen3_arch_spec_t;
+
+static const qwen3_arch_spec_t k_arch_specs[] = {
+    { BDNA_ARCH_QWEN3, "qwen3", "qwen3", 1, 0 },
+    { BDNA_ARCH_QWEN2, "qwen2", "qwen2", 0, 1 },
+};
+
+static const qwen3_arch_spec_t* lookup_arch(const bdna_gguf_str_t* arch) {
+    if (!arch || !arch->ptr) return NULL;
+    for (size_t i = 0; i < sizeof(k_arch_specs) / sizeof(k_arch_specs[0]); i++) {
+        size_t n = strlen(k_arch_specs[i].name);
+        if (arch->len == n && memcmp(arch->ptr, k_arch_specs[i].name, n) == 0)
+            return &k_arch_specs[i];
+    }
+    return NULL;
+}
+
+const char* bdna_qwen3_arch_name(bdna_arch_id_t arch_id) {
+    for (size_t i = 0; i < sizeof(k_arch_specs) / sizeof(k_arch_specs[0]); i++) {
+        if (k_arch_specs[i].id == arch_id) return k_arch_specs[i].name;
+    }
+    return "unknown";
+}
+
+uint64_t bdna_os_mem_available_bytes(void) {
+    FILE* f = fopen("/proc/meminfo", "r");
+    if (!f) return 0;
+    char line[256];
+    uint64_t avail_kib = 0;
+    while (fgets(line, sizeof(line), f)) {
+        unsigned long long v = 0;
+        if (sscanf(line, "MemAvailable: %llu kB", &v) == 1) {
+            avail_kib = (uint64_t)v;
+            break;
+        }
+    }
+    fclose(f);
+    return avail_kib * 1024ULL;
+}
+
+static bdna_status_t parse_arch_config(const bdna_gguf_t* g, int ctx_size,
+                                       bdna_kv_type_t kv_type,
+                                       bdna_qwen3_config_t* out,
+                                       char* err, size_t err_cap) {
+    bdna_gguf_str_t arch = {0};
+    if (!bdna_gguf_get_str(g, "general.architecture", &arch)) {
+        set_err(err, err_cap, "missing general.architecture in GGUF");
+        return BDNA_ERR_UNSUPPORTED;
+    }
+    const qwen3_arch_spec_t* spec = lookup_arch(&arch);
+    if (!spec) {
+        set_err(err, err_cap, "unsupported GGUF architecture '%.*s' (supported: qwen3, qwen2 metadata)",
+                (int)(arch.len < 32 ? arch.len : 32), arch.ptr ? arch.ptr : "");
+        return BDNA_ERR_UNSUPPORTED;
+    }
+
+    bdna_qwen3_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.arch_id = spec->id;
+    cfg.has_qk_norm = spec->has_qk_norm;
+    cfg.kv_type = kv_type;
+    char key[128];
+    uint32_t u = 0;
+    snprintf(key, sizeof(key), "%s.block_count", spec->meta_prefix);
+    if (!bdna_gguf_get_u32(g, key, &u) || u == 0 || u > 256) {
+        set_err(err, err_cap, "invalid %s", key); return BDNA_ERR_CORRUPT;
+    }
+    cfg.n_layers = (int)u;
+    snprintf(key, sizeof(key), "%s.embedding_length", spec->meta_prefix);
+    if (!bdna_gguf_get_u32(g, key, &u) || u == 0) {
+        set_err(err, err_cap, "invalid %s", key); return BDNA_ERR_CORRUPT;
+    }
+    cfg.hidden_size = (int)u;
+    snprintf(key, sizeof(key), "%s.feed_forward_length", spec->meta_prefix);
+    if (!bdna_gguf_get_u32(g, key, &u) || u == 0) {
+        set_err(err, err_cap, "invalid %s", key); return BDNA_ERR_CORRUPT;
+    }
+    cfg.intermediate_size = (int)u;
+    snprintf(key, sizeof(key), "%s.attention.head_count", spec->meta_prefix);
+    if (!bdna_gguf_get_u32(g, key, &u) || u == 0) {
+        set_err(err, err_cap, "invalid %s", key); return BDNA_ERR_CORRUPT;
+    }
+    cfg.n_heads = (int)u;
+    snprintf(key, sizeof(key), "%s.attention.head_count_kv", spec->meta_prefix);
+    if (!bdna_gguf_get_u32(g, key, &u) || u == 0 || (cfg.n_heads % (int)u) != 0) {
+        set_err(err, err_cap, "invalid %s", key); return BDNA_ERR_CORRUPT;
+    }
+    cfg.n_kv_heads = (int)u;
+    snprintf(key, sizeof(key), "%s.attention.key_length", spec->meta_prefix);
+    cfg.head_dim = (bdna_gguf_get_u32(g, key, &u) && u > 0)
+                       ? (int)u : (cfg.hidden_size / cfg.n_heads);
+    if (cfg.head_dim <= 0 || (cfg.head_dim % 2) != 0) {
+        set_err(err, err_cap, "invalid head_dim"); return BDNA_ERR_CORRUPT;
+    }
+    cfg.q_dim = cfg.n_heads * cfg.head_dim;
+    cfg.kv_dim = cfg.n_kv_heads * cfg.head_dim;
+    snprintf(key, sizeof(key), "%s.attention.layer_norm_rms_epsilon", spec->meta_prefix);
+    if (!bdna_gguf_get_f32(g, key, &cfg.rms_norm_eps)) cfg.rms_norm_eps = 1e-6f;
+    snprintf(key, sizeof(key), "%s.rope.freq_base", spec->meta_prefix);
+    if (!bdna_gguf_get_f32(g, key, &cfg.rope_theta)) cfg.rope_theta = 1000000.0f;
+    snprintf(key, sizeof(key), "%s.context_length", spec->meta_prefix);
+    cfg.model_context_length = (bdna_gguf_get_u32(g, key, &u) && u > 0) ? (int)u : 32768;
+    cfg.active_context_length = ctx_size < cfg.model_context_length ? ctx_size : cfg.model_context_length;
+    if (bdna_gguf_get_u32(g, "tokenizer.ggml.bos_token_id", &u)) cfg.bos_token_id = (int)u;
+    if (bdna_gguf_get_u32(g, "tokenizer.ggml.eos_token_id", &u)) cfg.eos_token_id = (int)u;
+    if (bdna_gguf_get_u32(g, "tokenizer.ggml.padding_token_id", &u)) cfg.pad_token_id = (int)u;
+
+    const bdna_gguf_kv_t* kv_toks = bdna_gguf_find_kv(g, "tokenizer.ggml.tokens");
+    if (!kv_toks || kv_toks->type != BDNA_GGUF_TYPE_ARRAY || kv_toks->array_len == 0) {
+        set_err(err, err_cap, "missing tokenizer.ggml.tokens"); return BDNA_ERR_CORRUPT;
+    }
+    cfg.vocab_size = (int)kv_toks->array_len;
+    cfg.tied_embeddings = (bdna_gguf_find_tensor(g, "output.weight") == NULL) ? 1 : 0;
+    *out = cfg;
+    return BDNA_OK;
+}
+
+static uint64_t calc_kv_bytes(const bdna_qwen3_config_t* c, int cap_tokens) {
+    size_t elem = (c->kv_type == BDNA_KV_F16) ? sizeof(uint16_t) : sizeof(float);
+    return (uint64_t)c->n_layers * (uint64_t)cap_tokens * (uint64_t)c->kv_dim * 2u * elem;
+}
+
+static bdna_status_t ensure_kv_cap(bdna_qwen3_model_t* m, int needed_tokens) {
+    const bdna_qwen3_config_t* c = &m->cfg;
+    if (needed_tokens <= m->kv_cap) return BDNA_OK;
+    if (needed_tokens > c->active_context_length) return BDNA_ERR_INVALID;
+    int new_cap = m->kv_cap > 0 ? m->kv_cap : 256;
+    while (new_cap < needed_tokens) {
+        if (new_cap >= c->active_context_length / 2) { new_cap = c->active_context_length; break; }
+        new_cap *= 2;
+    }
+    if (new_cap > c->active_context_length) new_cap = c->active_context_length;
+
+    size_t elem = (c->kv_type == BDNA_KV_F16) ? sizeof(uint16_t) : sizeof(float);
+    size_t per_tok_bytes = (size_t)c->kv_dim * elem;
+    size_t new_layer_bytes = (size_t)new_cap * per_tok_bytes;
+    size_t old_layer_bytes = (size_t)m->kv_cap * per_tok_bytes;
+    size_t copy_bytes = (size_t)(m->cur_pos < m->kv_cap ? m->cur_pos : m->kv_cap) * per_tok_bytes;
+
+    void* nk = calloc((size_t)c->n_layers * (size_t)new_cap * (size_t)c->kv_dim, elem);
+    void* nv = calloc((size_t)c->n_layers * (size_t)new_cap * (size_t)c->kv_dim, elem);
+    if (!nk || !nv) { free(nk); free(nv); return BDNA_ERR_NOMEM; }
+
+    for (int l = 0; l < c->n_layers; l++) {
+        if (copy_bytes > 0) {
+            memcpy((uint8_t*)nk + (size_t)l * new_layer_bytes,
+                   (const uint8_t*)m->k_cache + (size_t)l * old_layer_bytes, copy_bytes);
+            memcpy((uint8_t*)nv + (size_t)l * new_layer_bytes,
+                   (const uint8_t*)m->v_cache + (size_t)l * old_layer_bytes, copy_bytes);
+        }
+    }
+    free(m->k_cache); free(m->v_cache);
+    m->k_cache = nk;
+    m->v_cache = nv;
+    m->kv_cap = new_cap;
+    m->mem.kv_cap_tokens = new_cap;
+    m->mem.kv_allocated_bytes = calc_kv_bytes(c, new_cap);
+    return BDNA_OK;
+}
+
+bdna_status_t bdna_qwen3_estimate_memory(const bdna_gguf_t* gguf,
+                                         int ctx_size, int n_threads,
+                                         int batch_size, bdna_kv_type_t kv_type,
+                                         bdna_qwen3_mem_stats_t* out,
+                                         char* err, size_t err_cap) {
+    if (!gguf || !out) return BDNA_ERR_INVALID;
+    memset(out, 0, sizeof(*out));
+    if (ctx_size <= 0) ctx_size = 2048;
+    if (n_threads <= 0) n_threads = 2;
+    if (batch_size <= 0) batch_size = 32;
+    bdna_qwen3_config_t cfg;
+    bdna_status_t st = parse_arch_config(gguf, ctx_size, kv_type, &cfg, err, err_cap);
+    if (st != BDNA_OK) return st;
+
+    uint64_t kv_res = calc_kv_bytes(&cfg, cfg.active_context_length);
+    int init_cap = cfg.active_context_length < 256 ? cfg.active_context_length : 256;
+    uint64_t kv_init = calc_kv_bytes(&cfg, init_cap);
+    uint64_t rope_bytes = (uint64_t)cfg.active_context_length * (uint64_t)(cfg.head_dim / 2) * 2u * sizeof(float);
+    size_t hb_blks = (size_t)cfg.hidden_size / BDNA_GGML_QK_K;
+    size_t qb_blks = (size_t)cfg.q_dim / BDNA_GGML_QK_K;
+    size_t fb_blks = (size_t)cfg.intermediate_size / BDNA_GGML_QK_K;
+    size_t B = (size_t)batch_size;
+    uint64_t scratch_bytes =
+        ((uint64_t)cfg.hidden_size * 3u + (uint64_t)cfg.q_dim + (uint64_t)cfg.kv_dim * 2u +
+         (uint64_t)n_threads * (uint64_t)cfg.n_heads * (uint64_t)cfg.active_context_length +
+         (uint64_t)cfg.intermediate_size * 2u + (uint64_t)cfg.vocab_size +
+         (uint64_t)B * (uint64_t)(cfg.hidden_size * 2 + cfg.q_dim * 2 + cfg.kv_dim * 2 + cfg.intermediate_size * 2)) * sizeof(float)
+        + (uint64_t)(B + 1) * (uint64_t)(hb_blks + qb_blks + fb_blks) * sizeof(bdna_ggml_q8_k_t);
+
+    out->kv_cache_bytes = kv_res;
+    out->kv_allocated_bytes = kv_init;
+    out->kv_cap_tokens = init_cap;
+    out->rope_bytes = rope_bytes;
+    out->scratch_bytes = scratch_bytes;
+    out->total_alloc_bytes = kv_res + rope_bytes + scratch_bytes;
+    out->model_file_bytes = gguf->file_size;
+    out->n_threads = (size_t)n_threads;
+    out->ctx_size = cfg.active_context_length;
+    out->batch_size = batch_size;
+    out->kv_type = kv_type;
+    out->tied_embeddings = cfg.tied_embeddings;
+    out->os_mem_avail_bytes = bdna_os_mem_available_bytes();
+    snprintf(out->arch_name, sizeof(out->arch_name), "%s", bdna_qwen3_arch_name(cfg.arch_id));
+    return BDNA_OK;
+}
+
 static void kv_store(bdna_qwen3_model_t* m, int layer, int pos,
                      const float* k_vec, const float* v_vec) {
     const bdna_qwen3_config_t* c = &m->cfg;
-    size_t base = ((size_t)layer * (size_t)c->active_context_length + (size_t)pos) * (size_t)c->kv_dim;
+    size_t base = ((size_t)layer * (size_t)m->kv_cap + (size_t)pos) * (size_t)c->kv_dim;
     if (c->kv_type == BDNA_KV_F16) {
         uint16_t* kd = (uint16_t*)m->k_cache + base;
         uint16_t* vd = (uint16_t*)m->v_cache + base;
@@ -713,7 +927,7 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
     const bdna_qwen3_config_t* c = &m->cfg;
     int kv_mul = c->n_heads / c->n_kv_heads;
     float attn_scale = 1.0f / sqrtf((float)c->head_dim);
-    size_t layer_off = (size_t)layer * (size_t)c->active_context_length * (size_t)c->kv_dim;
+    size_t layer_off = (size_t)layer * (size_t)m->kv_cap * (size_t)c->kv_dim;
     float* att_base = m->att + (size_t)wid * (size_t)c->n_heads * (size_t)c->active_context_length;
 #if defined(BDNA_Q3_HAS_X86)
     int use_f16c = ((bdna_detect_simd() & (BDNA_SIMD_AVX2 | BDNA_SIMD_FMA | BDNA_SIMD_AVX512F))
@@ -927,10 +1141,12 @@ static void pf_qk_rope_kv_task(void* arg, int wid, size_t i0, size_t i1) {
         float* qt = m->b_q + t * (size_t)c->q_dim;
         float* kt = m->b_k + t * (size_t)c->kv_dim;
         float* vt = m->b_v + t * (size_t)c->kv_dim;
-        for (int h = 0; h < c->n_heads; h++)
-            rmsnorm_inplace(qt + (size_t)h * c->head_dim, (const float*)ly->attn_q_norm->data, c->head_dim, c->rms_norm_eps);
-        for (int h = 0; h < c->n_kv_heads; h++)
-            rmsnorm_inplace(kt + (size_t)h * c->head_dim, (const float*)ly->attn_k_norm->data, c->head_dim, c->rms_norm_eps);
+        if (c->has_qk_norm && ly->attn_q_norm && ly->attn_k_norm) {
+            for (int h = 0; h < c->n_heads; h++)
+                rmsnorm_inplace(qt + (size_t)h * c->head_dim, (const float*)ly->attn_q_norm->data, c->head_dim, c->rms_norm_eps);
+            for (int h = 0; h < c->n_kv_heads; h++)
+                rmsnorm_inplace(kt + (size_t)h * c->head_dim, (const float*)ly->attn_k_norm->data, c->head_dim, c->rms_norm_eps);
+        }
         apply_rope_neox(qt, c->n_heads, c->head_dim, m->rope_cos + (size_t)pos * half, m->rope_sin + (size_t)pos * half);
         apply_rope_neox(kt, c->n_kv_heads, c->head_dim, m->rope_cos + (size_t)pos * half, m->rope_sin + (size_t)pos * half);
         kv_store(m, pc->layer, pos, kt, vt);
@@ -1010,62 +1226,23 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
     bdna_status_t st = bdna_gguf_open(gguf_path, &g, err, err_cap);
     if (st != BDNA_OK) return st;
 
-    bdna_gguf_str_t arch = {0};
-    if (!bdna_gguf_get_str(g, "general.architecture", &arch) ||
-        arch.len != 5 || memcmp(arch.ptr, "qwen3", 5) != 0) {
-        set_err(err, err_cap, "unsupported GGUF architecture (expected qwen3)");
-        bdna_gguf_close(g);
-        return BDNA_ERR_UNSUPPORTED;
-    }
-
     bdna_qwen3_config_t cfg;
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.kv_type = lo.kv_type;
-    uint32_t u = 0;
-    if (!bdna_gguf_get_u32(g, "qwen3.block_count", &u) || u == 0 || u > 256) {
-        set_err(err, err_cap, "invalid qwen3.block_count"); bdna_gguf_close(g); return BDNA_ERR_CORRUPT;
-    }
-    cfg.n_layers = (int)u;
-    if (!bdna_gguf_get_u32(g, "qwen3.embedding_length", &u) || u == 0) {
-        set_err(err, err_cap, "invalid qwen3.embedding_length"); bdna_gguf_close(g); return BDNA_ERR_CORRUPT;
-    }
-    cfg.hidden_size = (int)u;
-    if (!bdna_gguf_get_u32(g, "qwen3.feed_forward_length", &u) || u == 0) {
-        set_err(err, err_cap, "invalid qwen3.feed_forward_length"); bdna_gguf_close(g); return BDNA_ERR_CORRUPT;
-    }
-    cfg.intermediate_size = (int)u;
-    if (!bdna_gguf_get_u32(g, "qwen3.attention.head_count", &u) || u == 0) {
-        set_err(err, err_cap, "invalid qwen3.attention.head_count"); bdna_gguf_close(g); return BDNA_ERR_CORRUPT;
-    }
-    cfg.n_heads = (int)u;
-    if (!bdna_gguf_get_u32(g, "qwen3.attention.head_count_kv", &u) || u == 0 || (cfg.n_heads % (int)u) != 0) {
-        set_err(err, err_cap, "invalid qwen3.attention.head_count_kv"); bdna_gguf_close(g); return BDNA_ERR_CORRUPT;
-    }
-    cfg.n_kv_heads = (int)u;
-    cfg.head_dim = (bdna_gguf_get_u32(g, "qwen3.attention.key_length", &u) && u > 0)
-                       ? (int)u : (cfg.hidden_size / cfg.n_heads);
-    if (cfg.head_dim <= 0 || (cfg.head_dim % 2) != 0) {
-        set_err(err, err_cap, "invalid head_dim"); bdna_gguf_close(g); return BDNA_ERR_CORRUPT;
-    }
-    cfg.q_dim = cfg.n_heads * cfg.head_dim;
-    cfg.kv_dim = cfg.n_kv_heads * cfg.head_dim;
-    if (!bdna_gguf_get_f32(g, "qwen3.attention.layer_norm_rms_epsilon", &cfg.rms_norm_eps)) cfg.rms_norm_eps = 1e-6f;
-    if (!bdna_gguf_get_f32(g, "qwen3.rope.freq_base", &cfg.rope_theta)) cfg.rope_theta = 1000000.0f;
-    cfg.model_context_length = (bdna_gguf_get_u32(g, "qwen3.context_length", &u) && u > 0) ? (int)u : 32768;
-    cfg.active_context_length = lo.ctx_size < cfg.model_context_length ? lo.ctx_size : cfg.model_context_length;
-    if (bdna_gguf_get_u32(g, "tokenizer.ggml.bos_token_id", &u)) cfg.bos_token_id = (int)u;
-    if (bdna_gguf_get_u32(g, "tokenizer.ggml.eos_token_id", &u)) cfg.eos_token_id = (int)u;
-    if (bdna_gguf_get_u32(g, "tokenizer.ggml.padding_token_id", &u)) cfg.pad_token_id = (int)u;
+    st = parse_arch_config(g, lo.ctx_size, lo.kv_type, &cfg, err, err_cap);
+    if (st != BDNA_OK) { bdna_gguf_close(g); return st; }
 
-    const bdna_gguf_kv_t* kv_toks = bdna_gguf_find_kv(g, "tokenizer.ggml.tokens");
-    if (!kv_toks || kv_toks->type != BDNA_GGUF_TYPE_ARRAY || kv_toks->array_len == 0) {
-        set_err(err, err_cap, "missing tokenizer.ggml.tokens"); bdna_gguf_close(g); return BDNA_ERR_CORRUPT;
+    /* Reject qwen2 files with QKV biases until bias addition is wired. */
+    if (cfg.arch_id == BDNA_ARCH_QWEN2) {
+        if (bdna_gguf_find_tensor(g, "blk.0.attn_q.bias")) {
+            set_err(err, err_cap, "qwen2 QKV bias tensors are not yet implemented in Helix 3.4");
+            bdna_gguf_close(g);
+            return BDNA_ERR_UNSUPPORTED;
+        }
     }
-    cfg.vocab_size = (int)kv_toks->array_len;
 
     size_t kv_elem_bytes = (cfg.kv_type == BDNA_KV_F16) ? sizeof(uint16_t) : sizeof(float);
-    uint64_t kv_bytes = (uint64_t)cfg.n_layers * (uint64_t)cfg.active_context_length *
-                        (uint64_t)cfg.kv_dim * 2u * kv_elem_bytes;
+    uint64_t kv_bytes = calc_kv_bytes(&cfg, cfg.active_context_length);
+    int init_kv_cap = cfg.active_context_length < 256 ? cfg.active_context_length : 256;
+    uint64_t kv_init_bytes = calc_kv_bytes(&cfg, init_kv_cap);
     uint64_t rope_bytes = (uint64_t)cfg.active_context_length * (uint64_t)(cfg.head_dim / 2) * 2u * sizeof(float);
     size_t hb_blks = (size_t)cfg.hidden_size / BDNA_GGML_QK_K;
     size_t qb_blks = (size_t)cfg.q_dim / BDNA_GGML_QK_K;
@@ -1078,6 +1255,7 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
          (uint64_t)B * (uint64_t)(cfg.hidden_size * 2 + cfg.q_dim * 2 + cfg.kv_dim * 2 + cfg.intermediate_size * 2)) * sizeof(float)
         + (uint64_t)(B + 1) * (uint64_t)(hb_blks + qb_blks + fb_blks) * sizeof(bdna_ggml_q8_k_t);
 
+    uint64_t os_avail = bdna_os_mem_available_bytes();
     uint64_t total_alloc = kv_bytes + rope_bytes + scratch_bytes;
     if (lo.memory_limit_mb > 0 && total_alloc + g->file_size > lo.memory_limit_mb * 1024ULL * 1024ULL) {
         set_err(err, err_cap, "estimated footprint (%.1f MiB) exceeds --memory-limit-mb %llu",
@@ -1094,16 +1272,22 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
     m->kernel_mode = active_mode;
     m->attn_mode = lo.attn_mode;
     m->batch_size = lo.batch_size;
+    m->kv_cap = init_kv_cap;
     m->mem.kv_cache_bytes = kv_bytes;
+    m->mem.kv_allocated_bytes = kv_init_bytes;
+    m->mem.kv_cap_tokens = init_kv_cap;
+    m->mem.os_mem_avail_bytes = os_avail;
     m->mem.rope_bytes = rope_bytes;
     m->mem.scratch_bytes = scratch_bytes;
-    m->mem.total_alloc_bytes = total_alloc;
+    m->mem.total_alloc_bytes = kv_init_bytes + rope_bytes + scratch_bytes;
     m->mem.model_file_bytes = g->file_size;
     m->mem.n_threads = (size_t)lo.n_threads;
     m->mem.ctx_size = cfg.active_context_length;
     m->mem.batch_size = lo.batch_size;
     m->mem.kv_type = cfg.kv_type;
     m->mem.active_kernel = active_mode;
+    m->mem.tied_embeddings = cfg.tied_embeddings;
+    snprintf(m->mem.arch_name, sizeof(m->mem.arch_name), "%s", bdna_qwen3_arch_name(cfg.arch_id));
 
     m->token_embd = require_tensor_2d(g, "token_embd.weight", (uint64_t)cfg.hidden_size, (uint64_t)cfg.vocab_size, err, err_cap);
     m->output_norm = require_norm_1d(g, "output_norm.weight", (uint64_t)cfg.hidden_size, err, err_cap);
@@ -1112,9 +1296,11 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
         m->output_weight = require_tensor_2d(g, "output.weight", (uint64_t)cfg.hidden_size, (uint64_t)cfg.vocab_size, err, err_cap);
         if (!m->output_weight) { bdna_qwen3_destroy(m); return BDNA_ERR_CORRUPT; }
         m->cfg.tied_embeddings = 0;
+        m->mem.tied_embeddings = 0;
     } else {
         m->output_weight = m->token_embd;
         m->cfg.tied_embeddings = 1;
+        m->mem.tied_embeddings = 1;
     }
 
     m->layers = (qwen3_layer_t*)calloc((size_t)cfg.n_layers, sizeof(qwen3_layer_t));
@@ -1127,15 +1313,17 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
         snprintf(tname, sizeof(tname), "blk.%d.attn_k.weight", l);    ly->attn_k = require_tensor_2d(g, tname, (uint64_t)cfg.hidden_size, (uint64_t)cfg.kv_dim, err, err_cap);
         snprintf(tname, sizeof(tname), "blk.%d.attn_v.weight", l);    ly->attn_v = require_tensor_2d(g, tname, (uint64_t)cfg.hidden_size, (uint64_t)cfg.kv_dim, err, err_cap);
         snprintf(tname, sizeof(tname), "blk.%d.attn_output.weight", l); ly->attn_output = require_tensor_2d(g, tname, (uint64_t)cfg.q_dim, (uint64_t)cfg.hidden_size, err, err_cap);
-        snprintf(tname, sizeof(tname), "blk.%d.attn_q_norm.weight", l); ly->attn_q_norm = require_norm_1d(g, tname, (uint64_t)cfg.head_dim, err, err_cap);
-        snprintf(tname, sizeof(tname), "blk.%d.attn_k_norm.weight", l); ly->attn_k_norm = require_norm_1d(g, tname, (uint64_t)cfg.head_dim, err, err_cap);
+        if (cfg.has_qk_norm) {
+            snprintf(tname, sizeof(tname), "blk.%d.attn_q_norm.weight", l); ly->attn_q_norm = require_norm_1d(g, tname, (uint64_t)cfg.head_dim, err, err_cap);
+            snprintf(tname, sizeof(tname), "blk.%d.attn_k_norm.weight", l); ly->attn_k_norm = require_norm_1d(g, tname, (uint64_t)cfg.head_dim, err, err_cap);
+        }
         snprintf(tname, sizeof(tname), "blk.%d.ffn_norm.weight", l);  ly->ffn_norm = require_norm_1d(g, tname, (uint64_t)cfg.hidden_size, err, err_cap);
         snprintf(tname, sizeof(tname), "blk.%d.ffn_gate.weight", l);  ly->ffn_gate = require_tensor_2d(g, tname, (uint64_t)cfg.hidden_size, (uint64_t)cfg.intermediate_size, err, err_cap);
         snprintf(tname, sizeof(tname), "blk.%d.ffn_up.weight", l);    ly->ffn_up = require_tensor_2d(g, tname, (uint64_t)cfg.hidden_size, (uint64_t)cfg.intermediate_size, err, err_cap);
         snprintf(tname, sizeof(tname), "blk.%d.ffn_down.weight", l);  ly->ffn_down = require_tensor_2d(g, tname, (uint64_t)cfg.intermediate_size, (uint64_t)cfg.hidden_size, err, err_cap);
         if (!ly->attn_norm || !ly->attn_q || !ly->attn_k || !ly->attn_v || !ly->attn_output ||
-            !ly->attn_q_norm || !ly->attn_k_norm || !ly->ffn_norm || !ly->ffn_gate ||
-            !ly->ffn_up || !ly->ffn_down) {
+            (cfg.has_qk_norm && (!ly->attn_q_norm || !ly->attn_k_norm)) || !ly->ffn_norm ||
+            !ly->ffn_gate || !ly->ffn_up || !ly->ffn_down) {
             bdna_qwen3_destroy(m);
             return BDNA_ERR_CORRUPT;
         }
@@ -1147,8 +1335,8 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
     int half = cfg.head_dim / 2;
     m->rope_cos = (float*)malloc((size_t)cfg.active_context_length * (size_t)half * sizeof(float));
     m->rope_sin = (float*)malloc((size_t)cfg.active_context_length * (size_t)half * sizeof(float));
-    m->k_cache = calloc((size_t)cfg.n_layers * (size_t)cfg.active_context_length * (size_t)cfg.kv_dim, kv_elem_bytes);
-    m->v_cache = calloc((size_t)cfg.n_layers * (size_t)cfg.active_context_length * (size_t)cfg.kv_dim, kv_elem_bytes);
+    m->k_cache = calloc((size_t)cfg.n_layers * (size_t)init_kv_cap * (size_t)cfg.kv_dim, kv_elem_bytes);
+    m->v_cache = calloc((size_t)cfg.n_layers * (size_t)init_kv_cap * (size_t)cfg.kv_dim, kv_elem_bytes);
     m->x      = (float*)calloc((size_t)cfg.hidden_size, sizeof(float));
     m->xb     = (float*)calloc((size_t)cfg.hidden_size, sizeof(float));
     m->xb2    = (float*)calloc((size_t)cfg.q_dim, sizeof(float));
@@ -1204,22 +1392,43 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
 
 #if defined(BDNA_HAVE_AVX512_VNNI_KERNELS)
     if (active_mode == BDNA_QKERNEL_AVX512_VNNI && !lo.disable_repack) {
-        uint64_t rp = 0;
-        for (int l = 0; l < cfg.n_layers; l++) {
-            qwen3_layer_t* ly = &m->layers[l];
-            ly->attn_q_p16      = maybe_repack_tensor_p16(ly->attn_q, &rp);
-            ly->attn_k_p16      = maybe_repack_tensor_p16(ly->attn_k, &rp);
-            ly->attn_v_p16      = maybe_repack_tensor_p16(ly->attn_v, &rp);
-            ly->attn_output_p16 = maybe_repack_tensor_p16(ly->attn_output, &rp);
-            ly->ffn_gate_p16    = maybe_repack_tensor_p16(ly->ffn_gate, &rp);
-            ly->ffn_up_p16      = maybe_repack_tensor_p16(ly->ffn_up, &rp);
-            ly->ffn_down_p16    = maybe_repack_tensor_p16(ly->ffn_down, &rp);
+        /* Guard against OOM on 8 GB hosts: check OS MemAvailable before repacking. */
+        uint64_t avail_now = bdna_os_mem_available_bytes();
+        uint64_t headroom = 384ULL * 1024ULL * 1024ULL;
+        int safe_repack = (avail_now == 0) || (avail_now > g->file_size / 2 + headroom);
+        if (safe_repack) {
+            uint64_t rp = 0;
+            for (int l = 0; l < cfg.n_layers; l++) {
+                qwen3_layer_t* ly = &m->layers[l];
+                ly->attn_q_p16      = maybe_repack_tensor_p16(ly->attn_q, &rp);
+                ly->attn_k_p16      = maybe_repack_tensor_p16(ly->attn_k, &rp);
+                ly->attn_v_p16      = maybe_repack_tensor_p16(ly->attn_v, &rp);
+                ly->attn_output_p16 = maybe_repack_tensor_p16(ly->attn_output, &rp);
+                ly->ffn_gate_p16    = maybe_repack_tensor_p16(ly->ffn_gate, &rp);
+                ly->ffn_up_p16      = maybe_repack_tensor_p16(ly->ffn_up, &rp);
+                ly->ffn_down_p16    = maybe_repack_tensor_p16(ly->ffn_down, &rp);
+            }
+            if (m->output_weight != m->token_embd) {
+                m->output_p16 = maybe_repack_tensor_p16(m->output_weight, &rp);
+            } else {
+                /* Tied embeddings (e.g. Qwen3-1.7B / 4B): keep token_embd mmap intact for lookups,
+                 * repack a separate p16 copy ONLY when MemAvailable has >= 512 MiB headroom. */
+                size_t need = bdna_ggml_repack_p16_bytes(m->output_weight->type,
+                                                         (size_t)m->output_weight->dims[1],
+                                                         (size_t)m->output_weight->dims[0]);
+                uint64_t avail_tied = bdna_os_mem_available_bytes();
+                if (need > 0 && (avail_tied == 0 || avail_tied > (uint64_t)need + 512ULL * 1024ULL * 1024ULL)) {
+                    size_t rb = 0;
+                    m->output_p16 = bdna_ggml_repack_p16(m->output_weight->type, m->output_weight->data,
+                                                         (size_t)m->output_weight->dims[1],
+                                                         (size_t)m->output_weight->dims[0], &rb);
+                    if (m->output_p16) rp += rb;
+                }
+            }
+            m->repack_bytes = rp;
+            m->mem.repack_bytes = rp;
+            m->mem.total_alloc_bytes += rp;
         }
-        if (m->output_weight != m->token_embd) {
-            m->output_p16 = maybe_repack_tensor_p16(m->output_weight, &rp);
-        }
-        m->repack_bytes = rp;
-        m->mem.total_alloc_bytes += rp;
     }
 #endif
     *out = m;
@@ -1284,6 +1493,8 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
     const bdna_qwen3_config_t* c = &m->cfg;
     if (token_id < 0 || token_id >= c->vocab_size) return BDNA_ERR_INVALID;
     if (pos < 0 || pos >= c->active_context_length) return BDNA_ERR_INVALID;
+    bdna_status_t kvs = ensure_kv_cap(m, pos + 1);
+    if (kvs != BDNA_OK) return kvs;
 
     uint64_t blck = bdna_ggml_type_block_size(m->token_embd->type);
     uint64_t bsz  = bdna_ggml_type_block_bytes(m->token_embd->type);
@@ -1315,10 +1526,12 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
         project_one(m, ly->attn_v, ly->attn_v_p16, m->xb, xq_h, m->v);
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_qkv += tp1 - tp0; tp0 = tp1; }
 
-        for (int h = 0; h < c->n_heads; h++)
-            rmsnorm_inplace(m->q + (size_t)h * c->head_dim, (const float*)ly->attn_q_norm->data, c->head_dim, c->rms_norm_eps);
-        for (int h = 0; h < c->n_kv_heads; h++)
-            rmsnorm_inplace(m->k + (size_t)h * c->head_dim, (const float*)ly->attn_k_norm->data, c->head_dim, c->rms_norm_eps);
+        if (c->has_qk_norm && ly->attn_q_norm && ly->attn_k_norm) {
+            for (int h = 0; h < c->n_heads; h++)
+                rmsnorm_inplace(m->q + (size_t)h * c->head_dim, (const float*)ly->attn_q_norm->data, c->head_dim, c->rms_norm_eps);
+            for (int h = 0; h < c->n_kv_heads; h++)
+                rmsnorm_inplace(m->k + (size_t)h * c->head_dim, (const float*)ly->attn_k_norm->data, c->head_dim, c->rms_norm_eps);
+        }
         apply_rope_neox(m->q, c->n_heads, c->head_dim, cos_row, sin_row);
         apply_rope_neox(m->k, c->n_kv_heads, c->head_dim, cos_row, sin_row);
 
@@ -1383,6 +1596,8 @@ static bdna_status_t prefill_impl(bdna_qwen3_model_t* m,
     const bdna_qwen3_config_t* c = &m->cfg;
     if (m->cur_pos + (int)count > c->active_context_length) return BDNA_ERR_INVALID;
     if (count == 1 && !out_logits_batch) return bdna_qwen3_forward(m, token_ids[0], m->cur_pos, out_logits);
+    bdna_status_t kvs = ensure_kv_cap(m, m->cur_pos + (int)count);
+    if (kvs != BDNA_OK) return kvs;
 
     uint64_t blck = bdna_ggml_type_block_size(m->token_embd->type);
     uint64_t bsz  = bdna_ggml_type_block_bytes(m->token_embd->type);

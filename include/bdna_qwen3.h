@@ -23,6 +23,12 @@ typedef enum {
     BDNA_ATTN_ONLINE   = 1
 } bdna_attn_mode_t;
 
+typedef enum {
+    BDNA_ARCH_UNKNOWN = 0,
+    BDNA_ARCH_QWEN3   = 1,
+    BDNA_ARCH_QWEN2   = 2
+} bdna_arch_id_t;
+
 typedef struct {
     int n_layers;
     int hidden_size;
@@ -42,6 +48,8 @@ typedef struct {
     float rope_theta;
     int tied_embeddings;
     bdna_kv_type_t kv_type;
+    bdna_arch_id_t arch_id;
+    int has_qk_norm;
 } bdna_qwen3_config_t;
 
 typedef struct {
@@ -65,7 +73,7 @@ typedef struct {
 } bdna_qwen3_sample_opts_t;
 
 typedef struct {
-    uint64_t kv_cache_bytes;
+    uint64_t kv_cache_bytes;       /* reserved bytes at active_context_length */
     uint64_t scratch_bytes;
     uint64_t rope_bytes;
     uint64_t total_alloc_bytes;
@@ -75,7 +83,21 @@ typedef struct {
     int batch_size;
     bdna_kv_type_t kv_type;
     bdna_qkernel_mode_t active_kernel;
+    uint64_t kv_allocated_bytes;   /* currently committed bytes (dynamic KV) */
+    uint64_t repack_bytes;         /* p16 repacked buffer bytes */
+    uint64_t os_mem_avail_bytes;   /* /proc/meminfo MemAvailable at load */
+    int kv_cap_tokens;             /* current dynamic KV capacity in tokens */
+    int tied_embeddings;
+    char arch_name[16];
 } bdna_qwen3_mem_stats_t;
+
+const char* bdna_qwen3_arch_name(bdna_arch_id_t arch_id);
+uint64_t bdna_os_mem_available_bytes(void);
+bdna_status_t bdna_qwen3_estimate_memory(const bdna_gguf_t* gguf,
+                                         int ctx_size, int n_threads,
+                                         int batch_size, bdna_kv_type_t kv_type,
+                                         bdna_qwen3_mem_stats_t* out,
+                                         char* err, size_t err_cap);
 
 /* Tokenizer loaded directly from tokenizer.ggml.* GGUF metadata. */
 bdna_status_t bdna_qwen3_tokenizer_load(const bdna_gguf_t* gguf,
