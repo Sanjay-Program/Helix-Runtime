@@ -251,6 +251,27 @@ static int cmd_inspect(const char* path) {
     bdna_status_t st = bdna_gguf_open(path, &g, err, sizeof(err));
     if (st != BDNA_OK) { fprintf(stderr, "inspect failed (%s): %s\n", bdna_strerror(st), err); return 1; }
     bdna_gguf_inspect(g, stdout);
+    uint64_t avail = bdna_os_mem_available_bytes();
+    printf("\n--- Helix 3.4 Memory Feasibility ---\n");
+    printf("OS MemAvailable: %.1f MiB\n", (double)avail / (1024.0 * 1024.0));
+    const int ctxs[3] = {512, 2048, 4096};
+    for (int i = 0; i < 3; i++) {
+        bdna_qwen3_mem_stats_t est;
+        char e2[128] = {0};
+        if (bdna_qwen3_estimate_memory(g, ctxs[i], 4, 32, BDNA_KV_F16, &est, e2, sizeof(e2)) == BDNA_OK) {
+            double file_mb = (double)est.model_file_bytes / (1024.0 * 1024.0);
+            double kv_res = (double)est.kv_cache_bytes / (1024.0 * 1024.0);
+            double kv_ini = (double)est.kv_allocated_bytes / (1024.0 * 1024.0);
+            double scr = (double)est.scratch_bytes / (1024.0 * 1024.0);
+            double need = file_mb + kv_res + scr;
+            double avail_mb = (double)avail / (1024.0 * 1024.0);
+            const char* status = (avail == 0) ? "UNKNOWN" : (need + 512.0 < avail_mb ? "SAFE" : (need < avail_mb ? "TIGHT" : "UNSAFE"));
+            printf("  ctx=%4d (f16 KV): arch=%s tied=%d file=%.1f MiB kv_init=%.1f MiB kv_max=%.1f MiB scratch=%.1f MiB est_max=%.1f MiB [%s]\n",
+                   ctxs[i], est.arch_name, est.tied_embeddings, file_mb, kv_ini, kv_res, scr, need, status);
+        } else {
+            printf("  ctx=%4d: estimate unavailable (%s)\n", ctxs[i], e2);
+        }
+    }
     bdna_gguf_close(g);
     return 0;
 }
@@ -337,12 +358,16 @@ static int cmd_run(const char* path, const cli_opts_t* o, int is_bench) {
     }
 
     if (o->verbose || is_bench) {
-        fprintf(stderr, "[load] %.3fs | t=%zu ctx=%d batch=%d kv=%s(%.1f MiB) scratch=%.1f MiB file=%.1f MiB | kernel=%s\n",
-                t_load, ms.n_threads, ms.ctx_size, ms.batch_size,
+        fprintf(stderr, "[load] %.3fs | arch=%s tied=%d t=%zu ctx=%d batch=%d kv=%s(alloc=%.1f/res=%.1f MiB) scratch=%.1f MiB repack=%.1f MiB file=%.1f MiB avail=%.1f MiB | kernel=%s\n",
+                t_load, ms.arch_name[0] ? ms.arch_name : "qwen3", ms.tied_embeddings,
+                ms.n_threads, ms.ctx_size, ms.batch_size,
                 ms.kv_type == BDNA_KV_F16 ? "f16" : "f32",
+                (double)ms.kv_allocated_bytes / (1024.0 * 1024.0),
                 (double)ms.kv_cache_bytes / (1024.0 * 1024.0),
                 (double)ms.scratch_bytes / (1024.0 * 1024.0),
+                (double)ms.repack_bytes / (1024.0 * 1024.0),
                 (double)ms.model_file_bytes / (1024.0 * 1024.0),
+                (double)ms.os_mem_avail_bytes / (1024.0 * 1024.0),
                 bdna_ggml_quant_mode_name(ms.active_kernel));
         fprintf(stderr, "[prompt] %zu tokens\n", n_prompt);
     }
@@ -401,9 +426,9 @@ static int cmd_run(const char* path, const cli_opts_t* o, int is_bench) {
         }
 
         double ema_acc = 0.5;
-        int cur_draft = o->spec_draft;
+        int cur_draft = o->spec_adaptive ? (o->spec_draft < 4 ? o->spec_draft : 4) : o->spec_draft;
         int cur_n = o->spec_n;
-        int cooldown = 0, low_streak = 0;
+        int cooldown = 0, low_streak = 0, backoff_lvl = 0;
 
         while (!stopped && gen_count < o->max_tokens && bdna_qwen3_pos(m) < cfg->active_context_length) {
             int rem_tok = o->max_tokens - gen_count;
@@ -419,7 +444,7 @@ static int cmd_run(const char* path, const cli_opts_t* o, int is_bench) {
                 double ts0 = now_sec();
                 if (max_d > 0) {
                     nd = find_ngram_draft(hist, hlen, cur_n, max_d, draft);
-                    if (o->spec_adaptive && nd == 0 && cur_n > 2) {
+                    if (o->spec_adaptive && nd == 0 && cur_n > 2 && backoff_lvl == 0) {
                         for (int pn = cur_n - 1; pn >= 2 && nd == 0; pn--) {
                             nd = find_ngram_draft(hist, hlen, pn, max_d, draft);
                             if (nd > 0) { cur_n = pn; break; }
@@ -471,13 +496,24 @@ static int cmd_run(const char* path, const cli_opts_t* o, int is_bench) {
                 if (o->spec_adaptive && nd > 0) {
                     double rate = (double)acc / (double)nd;
                     ema_acc = 0.6 * ema_acc + 0.4 * rate;
-                    if (ema_acc > 0.75 && cur_draft < o->spec_draft) {
-                        cur_draft = cur_draft + 2 <= o->spec_draft ? cur_draft + 2 : o->spec_draft;
+                    if (rate >= 0.50) {
+                        backoff_lvl = 0;
                         low_streak = 0;
+                    }
+                    if (ema_acc > 0.70 && cur_draft < o->spec_draft) {
+                        cur_draft = cur_draft + 2 <= o->spec_draft ? cur_draft + 2 : o->spec_draft;
                     } else if (rate < 0.25) {
                         low_streak++;
                         if (cur_draft > 2) cur_draft = (cur_draft / 2) >= 2 ? (cur_draft / 2) : 2;
-                        if (low_streak >= 2) { cooldown = 4; spec_backoffs++; low_streak = 0; }
+                        if (low_streak >= 2) {
+                            int cd = 4 << backoff_lvl;
+                            if (cd > 32) cd = 32;
+                            cooldown = cd;
+                            if (backoff_lvl < 3) backoff_lvl++;
+                            spec_backoffs++;
+                            low_streak = 0;
+                            cur_n = o->spec_n; /* require stronger match after backoff */
+                        }
                     } else {
                         low_streak = 0;
                     }
@@ -632,12 +668,12 @@ int main(int argc, char** argv) {
     if (strcmp(cmd, "help") == 0 || strcmp(cmd, "--help") == 0 || strcmp(cmd, "-h") == 0) { usage(stdout); return 0; }
     if (strcmp(cmd, "info") == 0) return cmd_info();
     if (argc < 3) { fprintf(stderr, "missing MODEL.gguf\n"); usage(stderr); return 1; }
-    if (strcmp(cmd, "inspect") == 0) return cmd_inspect(argv[2]);
+    if (strcmp(cmd, "inspect") == 0 || strcmp(cmd, "--model-info") == 0) return cmd_inspect(argv[2]);
     cli_opts_t opts;
     if (!parse_opts(argc, argv, 3, &opts)) return 1;
     if (strcmp(cmd, "run") == 0) return cmd_run(argv[2], &opts, 0);
     if (strcmp(cmd, "chat") == 0) return cmd_chat(argv[2], &opts);
-    if (strcmp(cmd, "benchmark") == 0) return cmd_run(argv[2], &opts, 1);
+    if (strcmp(cmd, "benchmark") == 0 || strcmp(cmd, "--benchmark") == 0) return cmd_run(argv[2], &opts, 1);
     if (strcmp(cmd, "test-model") == 0) return cmd_test_model(argv[2], &opts);
     fprintf(stderr, "unknown command: %s\n", cmd);
     usage(stderr);
