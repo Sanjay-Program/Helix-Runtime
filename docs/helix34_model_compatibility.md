@@ -25,13 +25,14 @@
 | `Q6_K` | 256 | 210 | Yes | Yes | Yes | **Yes** (`+0.95%`) |
 | `Q8_K` (act) | 256 | 292 | Yes | Yes (bit-exact) | Used by VNNI | — |
 
-## 3. Target Qwen3 Model Sizing on This Host (`7.4 GiB` RAM, `2.2–2.6 GiB` Available, `9.3 GiB` Disk Free)
+## 3. Verified Multi-Model Results on This Host (`7.4 GiB` RAM, `5.8 GiB` Disk Free After Downloads)
 
-| Model (`Q4_K_M`) | On Disk? | Est. File Size | `f16` KV (`ctx=512` / `2048` / `4096`) | Tied Embeddings? | Recommended Mode on This Laptop | Status |
-|---|---|---:|---|---|---|
-| **Qwen3-0.6B** | **Yes** (`461.8 MiB`) | `461.8 MiB` | `28→56` / `28→224` / `28→448 MiB` | No | Default `p16` VNNI, `ctx=2048` | **Verified** (`17/17` CTest, `9/9` robust, `48/48` conc) |
-| **Qwen3-1.7B** | No (auth required) | `~1.05–1.28 GiB` | `~28→56` / `224` / `448 MiB` | Typical (supported by Helix 3.4 guard!) | `--no-repack` or `ctx=1024`, close browser apps first | **Not tested** (needs authorization + download) |
-| **Qwen3-4B** | No (auth required) | `~2.50 GiB` | `~36→72` / `288` / `576 MiB` | Typical | Requires freeing host RAM (`>3.5 GiB` avail) + `--no-repack` | **Not tested** (exceeds current `2.2 GiB` avail) |
-| **Qwen3-8B** | No (auth required) | `~5.00 GiB` | `~36→72` / `288` / `576 MiB` | No | **Unsafe** on 7.4 GiB host (heavy swap/OOM risk) | **Not recommended** on 8 GB RAM |
+| Model (`Q4_K_M`) | On Disk? | File Size | Tied? | Parity vs `llama.cpp` (`TOK28`) | `4T` Prefill (`Helix` vs `llama`) | `4T` Decode (`Helix` vs `llama`) | Peak RSS | Status |
+|---|---|---:|---|---|---|---|---:|---|
+| **Qwen3-0.6B** | **Yes** | `461.8 MiB` | No | `91/100` top-1 (`cos=0.9980`) | `pp128`: **`370.34`** vs `180.98` (**`2.05×`**) | `tg64`: **`47.06`** vs `38.70` (**`1.22×`**) | `436.8 MiB` | **Verified** |
+| **Qwen3-1.7B** | **Yes** | `1223.0 MiB` | No | **`785/785`** (`cos=0.9938`, `top5=4/5`) | `pp128`: **`145.96`** vs `81.60` (**`1.79×`**) | `tg32`: **`18.26`** vs `16.77` (**`1.09×`**) | `1133.5 MiB` | **Verified** |
+| **Qwen3-4B** | **Yes** | `2381.6 MiB` | **Yes** | **`785/785`** (`cos=0.9949`, **`top5=5/5`**) | `pp28`: **`43.24`** vs `28.39` (**`1.52×`**) | `tg32`: **`8.34`** vs `7.54` (**`1.11×`**) | `2825.8 MiB` | **Verified** |
+| **Qwen3-8B** | No | `~5.00 GiB` | No | — | — | — | — | **Skipped (unsafe: `5.8 GiB` disk free, `3.5 GiB` RAM avail)** |
 
+*Raw JSONs:* [helix34_results.json](../benchmarks/results/helix34_results.json), [qwen3_1_7b_helix34.json](../benchmarks/results/qwen3_1_7b_helix34.json), [qwen3_4b_helix34.json](../benchmarks/results/qwen3_4b_helix34.json)  
 *Use `/tmp/bdna-baseline/helix --model-info <path.gguf>` on any candidate GGUF before loading to verify tensor types, unsupported count, tied embeddings, and host `MemAvailable` feasibility.*
