@@ -1,0 +1,83 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "Helix-Runtime-0.1.0-experimental",
+  "documentNamespace": "https://github.com/Sanjay-Program/Helix-Runtime/spdx/0.1.0-experimental-20261228",
+  "creationInfo": {
+    "created": "2026-12-28T14:55:00Z",
+    "creators": [
+      "Tool: Helix-manual-audit-generator-1.0 (syft/spdx-tools not installed on host)"
+    ],
+    "comment": "Generated from verified CMakeLists.txt, pkg-config, and repository audit at commit 7304449."
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-HelixRuntime",
+      "name": "Helix-Runtime",
+      "versionInfo": "0.1.0-experimental",
+      "downloadLocation": "https://github.com/Sanjay-Program/Helix-Runtime",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "copyrightText": "Copyright (c) 2026 BehaviorDNA",
+      "supplier": "Person: Sanjay Murugadoss (Sanjay-Program)",
+      "comment": "Core native C17 inference runtime (libbdna.a, libbdna.so, helix CLI). 56 C/H source files."
+    },
+    {
+      "SPDXID": "SPDXRef-Package-PCRE2",
+      "name": "pcre2",
+      "versionInfo": "10.47",
+      "downloadLocation": "https://github.com/PCRE2Project/pcre2",
+      "filesAnalyzed": false,
+      "licenseConcluded": "BSD-3-Clause",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "Copyright (c) 1997-2024 University of Cambridge / PCRE2 Developers",
+      "comment": "Dynamically linked system library (libpcre2-8); version reflects audit host (Fedora 43)."
+    },
+    {
+      "SPDXID": "SPDXRef-Package-LlamaCpp-Ref",
+      "name": "llama.cpp",
+      "versionInfo": "009a11332",
+      "downloadLocation": "https://github.com/ggml-org/llama.cpp",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "copyrightText": "Copyright (c) 2023-2026 The ggml authors",
+      "comment": "External out-of-tree reference ONLY for parity and benchmarking. Not bundled or linked."
+    },
+    {
+      "SPDXID": "SPDXRef-Package-Python3",
+      "name": "python3",
+      "versionInfo": "3.14",
+      "downloadLocation": "https://www.python.org/",
+      "filesAnalyzed": false,
+      "licenseConcluded": "PSF-2.0",
+      "licenseDeclared": "PSF-2.0",
+      "copyrightText": "Copyright (c) Python Software Foundation",
+      "comment": "Optional test/benchmark harness and ctypes wrapper runtime."
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-HelixRuntime"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-HelixRuntime",
+      "relationshipType": "DYNAMIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-PCRE2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-HelixRuntime",
+      "relationshipType": "TEST_TOOL_OF",
+      "relatedSpdxElement": "SPDXRef-Package-LlamaCpp-Ref"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-HelixRuntime",
+      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-Python3"
+    }
+  ]
+}

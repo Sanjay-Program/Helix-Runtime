@@ -1,0 +1,14 @@
+Helix Runtime (BDNA)
+Copyright (c) 2026 BehaviorDNA
+
+This product includes original C17 software licensed under the MIT License.
+See LICENSE for the full license text.
+
+This software links dynamically at build/run time against the system PCRE2
+8-bit regular expression library (libpcre2-8, BSD-3-Clause). PCRE2 is not
+bundled in this repository.
+
+Model weights (such as Qwen3 GGUF files), Python packages, and external
+reference runtimes (such as llama.cpp used strictly for out-of-tree
+benchmarking and logit comparison) are NOT distributed with this repository and
+remain subject to their respective licenses. See THIRD_PARTY_NOTICES.md.

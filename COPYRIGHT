@@ -1,0 +1,15 @@
+Copyright (c) 2026 BehaviorDNA (project created and maintained by Sanjay Murugadoss)
+
+All original source code, headers, tests, build files, benchmark scripts, and
+documentation in the Helix Runtime / BDNA repository are licensed under the MIT
+License (see LICENSE), unless otherwise noted in THIRD_PARTY_NOTICES.md.
+
+NOTE FOR DUE DILIGENCE:
+The LICENSE file records "Copyright (c) 2026 BehaviorDNA", while Git commit
+history, AUTHORS.md, and CITATION.cff identify Sanjay Murugadoss
+(GitHub: Sanjay-Program) as the sole commit author. Formal confirmation of the
+legal ownership relationship between "BehaviorDNA" and Sanjay Murugadoss is
+documented as an open item in docs/legal/IP_OWNERSHIP.md.
+
+Third-party libraries and external reference implementations retain their own
+copyrights and licenses. See THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES/.

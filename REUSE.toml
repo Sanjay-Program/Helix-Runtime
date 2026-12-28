@@ -1,0 +1,28 @@
+version = 1
+SPDX-PackageName = "Helix Runtime (BDNA)"
+SPDX-PackageSupplier = "Sanjay Murugadoss (BehaviorDNA)"
+SPDX-PackageDownloadLocation = "https://github.com/Sanjay-Program/Helix-Runtime"
+
+[[annotations]]
+path = ["include/**", "src/**", "tests/**", "benchmarks/**", "scripts/**", "examples/**", "python/**", "CMakeLists.txt", "Makefile", "docs/**", "README.md", "*.md", ".github/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 BehaviorDNA"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["benchmarks/results/*.json", "data/**", "weather_data.csv"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 BehaviorDNA"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["THIRD_PARTY_LICENSES/BSD-3-Clause-PCRE2.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "1997-2024 University of Cambridge / PCRE2 Developers"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = ["THIRD_PARTY_LICENSES/MIT-llama-cpp.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2023-2026 The ggml authors"
+SPDX-License-Identifier = "MIT"
