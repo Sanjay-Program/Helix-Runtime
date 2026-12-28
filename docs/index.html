@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Helix Runtime — Native C17 CPU Inference Engine for Quantized LLMs</title>
+  <meta name="description" content="Helix Runtime is a lightweight native C17 CPU inference engine for GGUF Q4_K/Q6_K LLMs featuring AVX-512 VNNI p16 repacking, dynamic KV-cache, and lossless adaptive speculative decoding.">
+  <link rel="canonical" href="https://sanjay-program.github.io/Helix-Runtime/">
+  <meta property="og:title" content="Helix Runtime — Native C17 CPU LLM Inference">
+  <meta property="og:description" content="Verified Qwen3-0.6B, 1.7B, and 4B Q4_K_M CPU inference with AVX-512 VNNI p16 panels, dynamic KV-cache, and transparent llama.cpp parity benchmarks.">
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }
+    header, main, footer { max-width:980px; margin:0 auto; padding:28px 20px; }
+    header { border-bottom:1px solid var(--border); }
+    nav a { color:var(--accent); text-decoration:none; margin-right:16px; font-size:14px; }
+    h1 { font-size:2.1rem; margin:12px 0 6px; }
+    .sub { color:var(--muted); max-width:740px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin:20px 0; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:16px; }
+    .card h3 { margin:0 0 6px; font-size:1rem; }
+    table { width:100%; border-collapse:collapse; margin:14px 0; background:var(--card); border:1px solid var(--border); border-radius:8px; overflow:hidden; font-size:14px; }
+    th, td { padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; }
+    th { color:var(--muted); font-weight:600; }
+    pre { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px; overflow:auto; font-size:13px; }
+    a { color:var(--accent); }
+    .badge { display:inline-block; background:#1f6feb33; color:var(--accent); border:1px solid #1f6feb66; padding:2px 8px; border-radius:999px; font-size:12px; margin-right:6px; }
+    footer { border-top:1px solid var(--border); color:var(--muted); font-size:13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><span class="badge">C17</span><span class="badge">AVX-512 VNNI</span><span class="badge">MIT License</span><span class="badge">v0.1.0-experimental</span></div>
+    <h1>Helix Runtime</h1>
+    <p class="sub">High-performance native C17 CPU inference runtime for quantized GGUF large language models — zero GPU, zero PyTorch, zero llama.cpp/GGML linkage.</p>
+    <nav>
+      <a href="#technology">Technology</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#models">Models</a>
+      <a href="#docs">Docs</a>
+      <a href="#acquisition">Commercial &amp; Acquisition</a>
+      <a href="https://github.com/Sanjay-Program/Helix-Runtime">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="technology">
+      <h2>Technology &amp; Architecture</h2>
+      <div class="grid">
+        <div class="card"><h3>p16 Repacking Engine</h3><p>64-byte-aligned 16-row interleaved <code>Q4_K</code>/<code>Q6_K</code> panels using broadcast-<code>VPDPBUSD</code> with streamed <code>MADV_DONTNEED</code> release.</p></div>
+        <div class="card"><h3>Dynamic KV-Cache</h3><p>Layer-major <code>F16</code>/<code>F32</code> cache doubling from <code>256</code> tokens to <code>ctx_max</code> — saving 87.5% initial KV RAM at <code>ctx=2048</code>.</p></div>
+        <div class="card"><h3>Adaptive Speculation</h3><p>Lossless n-gram speculative decoding with exponential cooldown backoff and exact greedy equivalence — up to <code>2.48×</code> on structured JSON.</p></div>
+        <div class="card"><h3>Clean IP Footprint</h3><p>56 original C/H files; only runtime dependency is system <code>libpcre2-8</code> (<code>BSD-3-Clause</code>), <code>pthread</code>, and <code>libm</code>.</p></div>
+      </div>
+    </section>
+
+    <section id="benchmarks">
+      <h2>Verified Benchmarks (Intel i3-1125G4, 4T, <code>Q4_K_M</code>, <code>f16</code> KV)</h2>
+      <p class="sub">Same-session comparisons against out-of-tree <code>llama-bench</code> (<code>llama.cpp</code> commit <code>009a11332</code>, build <code>8737</code>). Results are hardware-specific; see raw JSONs in <code>benchmarks/results/</code>.</p>
+      <table>
+        <tr><th>Model</th><th>Prefill (Helix vs llama.cpp)</th><th>Decode (Helix vs llama.cpp)</th><th>Peak RSS</th><th>Parity (TOK28 / Suite)</th></tr>
+        <tr><td>Qwen3-0.6B (461.8 MiB)</td><td>pp128: <strong>370.34</strong> vs 180.98 (<strong>2.05×</strong>)</td><td>tg64: <strong>47.06</strong> vs 38.70 (<strong>1.22×</strong>)</td><td>436.8 MiB</td><td>91/100 top-1 (cos 0.9980)</td></tr>
+        <tr><td>Qwen3-1.7B (1223.0 MiB)</td><td>pp128: <strong>145.96</strong> vs 81.60 (<strong>1.79×</strong>)</td><td>tg32: <strong>18.26</strong> vs 16.77 (<strong>1.09×</strong>)</td><td>1133.5 MiB</td><td>785/785 (cos 0.9938)</td></tr>
+        <tr><td>Qwen3-4B (2381.6 MiB, tied)</td><td>pp28: <strong>43.24</strong> vs 28.39 (<strong>1.52×</strong>)</td><td>tg32: <strong>8.34</strong> vs 7.54 (<strong>1.11×</strong>)</td><td>2825.8 MiB</td><td>785/785 (top-5: 5/5)</td></tr>
+      </table>
+      <pre>cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j4
+ctest --test-dir build --output-on-failure --parallel 1
+./build/helix run models/qwen3-0.6b/model.gguf --prompt "Explain CPU cache in three sentences." --threads 4 --verbose</pre>
+    </section>
+
+    <section id="models">
+      <h2>Supported Models &amp; Security</h2>
+      <p>Verified on <code>Qwen3-0.6B</code>, <code>Qwen3-1.7B</code>, and <code>Qwen3-4B</code> (<code>Q4_K_M</code> GGUF), plus historical <code>TinyStories</code> and <code>SmolLM-135M</code> checkpoints. <code>Qwen3-8B</code> is not yet tested on 8 GB hardware. See <a href="security/threat-model.md">Threat Model</a> and <a href="https://github.com/Sanjay-Program/Helix-Runtime/blob/main/SECURITY.md">Security Policy</a>.</p>
+    </section>
+
+    <section id="docs">
+      <h2>Documentation &amp; Legal</h2>
+      <p>
+        <a href="index.md">Docs Hub</a> ·
+        <a href="helix34_architecture.md">Architecture</a> ·
+        <a href="helix34_performance_report.md">Performance Report</a> ·
+        <a href="helix34_model_compatibility.md">Model Compatibility</a> ·
+        <a href="helix34_numerical_validation.md">Numerical Validation</a> ·
+        <a href="legal/LICENSING.md">Licensing</a> ·
+        <a href="legal/SBOM.spdx.json">SPDX SBOM</a>
+      </p>
+    </section>
+
+    <section id="acquisition">
+      <h2>Commercial &amp; Acquisition Enquiries</h2>
+      <p>Helix Runtime is MIT-licensed (<code>Copyright (c) 2026 BehaviorDNA</code>) and created by Sanjay Murugadoss. For technical due diligence, commercial licensing, or acquisition discussions, review <a href="business/acquisition-overview.md">Acquisition Overview</a> and <a href="business/technical-due-diligence.md">Technical Due Diligence</a>, or contact <code>business@example.com</code> (placeholder).</p>
+    </section>
+  </main>
+
+  <footer>Helix Runtime · MIT License · GitHub: <a href="https://github.com/Sanjay-Program/Helix-Runtime">Sanjay-Program/Helix-Runtime</a></footer>
+</body>
+</html>
