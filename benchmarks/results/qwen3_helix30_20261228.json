@@ -1,0 +1,1603 @@
+{
+  "version": "helix-3.0-p16",
+  "timestamp": "2026-12-28T12:34:52Z",
+  "model": {
+    "path": "models/qwen3-0.6b/model.gguf",
+    "sha256": "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14",
+    "ctx_size": 512,
+    "kv_type": "f16",
+    "batch_size": 32
+  },
+  "helix30_p16_pp28_tg64": {
+    "1t": {
+      "load_s": {
+        "raw": [
+          0.553,
+          0.562,
+          0.554,
+          0.56,
+          0.554
+        ],
+        "median": 0.55,
+        "mean": 0.56,
+        "std": 0.0,
+        "min": 0.55,
+        "max": 0.56
+      },
+      "ttft_s": {
+        "raw": [
+          0.428,
+          0.507,
+          0.454,
+          0.434,
+          0.442
+        ],
+        "median": 0.44,
+        "mean": 0.45,
+        "std": 0.03,
+        "min": 0.43,
+        "max": 0.51
+      },
+      "pp_tps": {
+        "raw": [
+          65.43,
+          55.24,
+          61.7,
+          64.52,
+          63.39
+        ],
+        "median": 63.39,
+        "mean": 62.06,
+        "std": 4.06,
+        "min": 55.24,
+        "max": 65.43
+      },
+      "tg_tps": {
+        "raw": [
+          18.04,
+          17.5,
+          17.2,
+          17.94,
+          17.81
+        ],
+        "median": 17.81,
+        "mean": 17.7,
+        "std": 0.34,
+        "min": 17.2,
+        "max": 18.04
+      },
+      "peak_rss_mib": {
+        "raw": [
+          534.3,
+          534.3,
+          534.2,
+          534.4,
+          534.1
+        ],
+        "median": 534.3,
+        "mean": 534.26,
+        "std": 0.11,
+        "min": 534.1,
+        "max": 534.4
+      },
+      "pss_mib": {
+        "raw": [
+          424.8,
+          424.7,
+          424.7,
+          424.7,
+          424.7
+        ],
+        "median": 424.7,
+        "mean": 424.72,
+        "std": 0.04,
+        "min": 424.7,
+        "max": 424.8
+      },
+      "uss_mib": {
+        "raw": [
+          424.7,
+          424.7,
+          424.6,
+          424.7,
+          424.6
+        ],
+        "median": 424.7,
+        "mean": 424.66,
+        "std": 0.05,
+        "min": 424.6,
+        "max": 424.7
+      },
+      "anon_mib": {
+        "raw": [
+          415.5,
+          415.5,
+          415.5,
+          415.5,
+          415.5
+        ],
+        "median": 415.5,
+        "mean": 415.5,
+        "std": 0.0,
+        "min": 415.5,
+        "max": 415.5
+      },
+      "file_mib": {
+        "raw": [
+          11.8,
+          11.8,
+          11.7,
+          11.8,
+          11.7
+        ],
+        "median": 11.8,
+        "mean": 11.76,
+        "std": 0.05,
+        "min": 11.7,
+        "max": 11.8
+      }
+    },
+    "2t": {
+      "load_s": {
+        "raw": [
+          0.582,
+          0.554,
+          0.546,
+          0.57,
+          0.565
+        ],
+        "median": 0.56,
+        "mean": 0.56,
+        "std": 0.01,
+        "min": 0.55,
+        "max": 0.58
+      },
+      "ttft_s": {
+        "raw": [
+          0.318,
+          0.297,
+          0.32,
+          0.315,
+          0.312
+        ],
+        "median": 0.32,
+        "mean": 0.31,
+        "std": 0.01,
+        "min": 0.3,
+        "max": 0.32
+      },
+      "pp_tps": {
+        "raw": [
+          88.18,
+          94.13,
+          87.54,
+          88.89,
+          89.87
+        ],
+        "median": 88.89,
+        "mean": 89.72,
+        "std": 2.61,
+        "min": 87.54,
+        "max": 94.13
+      },
+      "tg_tps": {
+        "raw": [
+          25.51,
+          25.87,
+          26.21,
+          25.37,
+          25.49
+        ],
+        "median": 25.51,
+        "mean": 25.69,
+        "std": 0.35,
+        "min": 25.37,
+        "max": 26.21
+      },
+      "peak_rss_mib": {
+        "raw": [
+          534.2,
+          534.3,
+          534.3,
+          534.2,
+          534.2
+        ],
+        "median": 534.2,
+        "mean": 534.24,
+        "std": 0.05,
+        "min": 534.2,
+        "max": 534.3
+      },
+      "pss_mib": {
+        "raw": [
+          424.7,
+          424.7,
+          424.7,
+          424.7,
+          424.7
+        ],
+        "median": 424.7,
+        "mean": 424.7,
+        "std": 0.0,
+        "min": 424.7,
+        "max": 424.7
+      },
+      "uss_mib": {
+        "raw": [
+          424.7,
+          424.7,
+          424.6,
+          424.6,
+          424.7
+        ],
+        "median": 424.7,
+        "mean": 424.66,
+        "std": 0.05,
+        "min": 424.6,
+        "max": 424.7
+      },
+      "anon_mib": {
+        "raw": [
+          415.5,
+          415.5,
+          415.5,
+          415.5,
+          415.5
+        ],
+        "median": 415.5,
+        "mean": 415.5,
+        "std": 0.0,
+        "min": 415.5,
+        "max": 415.5
+      },
+      "file_mib": {
+        "raw": [
+          11.8,
+          11.8,
+          11.7,
+          11.7,
+          11.7
+        ],
+        "median": 11.7,
+        "mean": 11.74,
+        "std": 0.05,
+        "min": 11.7,
+        "max": 11.8
+      }
+    },
+    "4t": {
+      "load_s": {
+        "raw": [
+          0.57,
+          0.563,
+          0.547,
+          0.572,
+          0.557
+        ],
+        "median": 0.56,
+        "mean": 0.56,
+        "std": 0.01,
+        "min": 0.55,
+        "max": 0.57
+      },
+      "ttft_s": {
+        "raw": [
+          0.307,
+          0.295,
+          0.369,
+          0.329,
+          0.348
+        ],
+        "median": 0.33,
+        "mean": 0.33,
+        "std": 0.03,
+        "min": 0.29,
+        "max": 0.37
+      },
+      "pp_tps": {
+        "raw": [
+          91.21,
+          94.91,
+          75.87,
+          84.99,
+          80.46
+        ],
+        "median": 84.99,
+        "mean": 85.49,
+        "std": 7.74,
+        "min": 75.87,
+        "max": 94.91
+      },
+      "tg_tps": {
+        "raw": [
+          25.07,
+          26.09,
+          26.48,
+          27.56,
+          27.87
+        ],
+        "median": 26.48,
+        "mean": 26.61,
+        "std": 1.13,
+        "min": 25.07,
+        "max": 27.87
+      },
+      "peak_rss_mib": {
+        "raw": [
+          534.2,
+          534.2,
+          534.0,
+          534.1,
+          534.0
+        ],
+        "median": 534.1,
+        "mean": 534.1,
+        "std": 0.1,
+        "min": 534.0,
+        "max": 534.2
+      },
+      "pss_mib": {
+        "raw": [
+          424.8,
+          424.7,
+          424.7,
+          424.8,
+          424.7
+        ],
+        "median": 424.7,
+        "mean": 424.74,
+        "std": 0.05,
+        "min": 424.7,
+        "max": 424.8
+      },
+      "uss_mib": {
+        "raw": [
+          424.7,
+          424.7,
+          424.7,
+          424.7,
+          424.7
+        ],
+        "median": 424.7,
+        "mean": 424.7,
+        "std": 0.0,
+        "min": 424.7,
+        "max": 424.7
+      },
+      "anon_mib": {
+        "raw": [
+          415.5,
+          415.5,
+          415.5,
+          415.5,
+          415.5
+        ],
+        "median": 415.5,
+        "mean": 415.5,
+        "std": 0.0,
+        "min": 415.5,
+        "max": 415.5
+      },
+      "file_mib": {
+        "raw": [
+          11.8,
+          11.6,
+          11.7,
+          11.8,
+          11.5
+        ],
+        "median": 11.7,
+        "mean": 11.68,
+        "std": 0.13,
+        "min": 11.5,
+        "max": 11.8
+      }
+    }
+  },
+  "helix30_p16_pp128_tg32": {
+    "1t": {
+      "load_s": {
+        "raw": [
+          0.559,
+          0.556,
+          0.561
+        ],
+        "median": 0.56,
+        "mean": 0.56,
+        "std": 0.0,
+        "min": 0.56,
+        "max": 0.56
+      },
+      "ttft_s": {
+        "raw": [
+          2.052,
+          2.094,
+          2.061
+        ],
+        "median": 2.06,
+        "mean": 2.07,
+        "std": 0.02,
+        "min": 2.05,
+        "max": 2.09
+      },
+      "pp_tps": {
+        "raw": [
+          62.37,
+          61.14,
+          62.1
+        ],
+        "median": 62.1,
+        "mean": 61.87,
+        "std": 0.65,
+        "min": 61.14,
+        "max": 62.37
+      },
+      "tg_tps": {
+        "raw": [
+          17.14,
+          17.04,
+          17.09
+        ],
+        "median": 17.09,
+        "mean": 17.09,
+        "std": 0.05,
+        "min": 17.04,
+        "max": 17.14
+      },
+      "peak_rss_mib": {
+        "raw": [
+          534.1,
+          534.1,
+          534.1
+        ],
+        "median": 534.1,
+        "mean": 534.1,
+        "std": 0.0,
+        "min": 534.1,
+        "max": 534.1
+      },
+      "pss_mib": {
+        "raw": [
+          431.8,
+          431.8,
+          431.8
+        ],
+        "median": 431.8,
+        "mean": 431.8,
+        "std": 0.0,
+        "min": 431.8,
+        "max": 431.8
+      },
+      "uss_mib": {
+        "raw": [
+          431.7,
+          431.7,
+          431.7
+        ],
+        "median": 431.7,
+        "mean": 431.7,
+        "std": 0.0,
+        "min": 431.7,
+        "max": 431.7
+      },
+      "anon_mib": {
+        "raw": [
+          423.1,
+          423.1,
+          423.1
+        ],
+        "median": 423.1,
+        "mean": 423.1,
+        "std": 0.0,
+        "min": 423.1,
+        "max": 423.1
+      },
+      "file_mib": {
+        "raw": [
+          11.1,
+          11.1,
+          11.0
+        ],
+        "median": 11.1,
+        "mean": 11.07,
+        "std": 0.06,
+        "min": 11.0,
+        "max": 11.1
+      }
+    },
+    "2t": {
+      "load_s": {
+        "raw": [
+          0.56,
+          0.555,
+          0.562
+        ],
+        "median": 0.56,
+        "mean": 0.56,
+        "std": 0.0,
+        "min": 0.56,
+        "max": 0.56
+      },
+      "ttft_s": {
+        "raw": [
+          1.606,
+          1.59,
+          1.559
+        ],
+        "median": 1.59,
+        "mean": 1.58,
+        "std": 0.02,
+        "min": 1.56,
+        "max": 1.61
+      },
+      "pp_tps": {
+        "raw": [
+          79.71,
+          80.51,
+          82.12
+        ],
+        "median": 80.51,
+        "mean": 80.78,
+        "std": 1.23,
+        "min": 79.71,
+        "max": 82.12
+      },
+      "tg_tps": {
+        "raw": [
+          23.05,
+          22.67,
+          22.49
+        ],
+        "median": 22.67,
+        "mean": 22.74,
+        "std": 0.29,
+        "min": 22.49,
+        "max": 23.05
+      },
+      "peak_rss_mib": {
+        "raw": [
+          534.0,
+          534.2,
+          534.1
+        ],
+        "median": 534.1,
+        "mean": 534.1,
+        "std": 0.1,
+        "min": 534.0,
+        "max": 534.2
+      },
+      "pss_mib": {
+        "raw": [
+          431.8,
+          431.8,
+          431.8
+        ],
+        "median": 431.8,
+        "mean": 431.8,
+        "std": 0.0,
+        "min": 431.8,
+        "max": 431.8
+      },
+      "uss_mib": {
+        "raw": [
+          431.7,
+          431.7,
+          431.7
+        ],
+        "median": 431.7,
+        "mean": 431.7,
+        "std": 0.0,
+        "min": 431.7,
+        "max": 431.7
+      },
+      "anon_mib": {
+        "raw": [
+          423.2,
+          423.2,
+          423.2
+        ],
+        "median": 423.2,
+        "mean": 423.2,
+        "std": 0.0,
+        "min": 423.2,
+        "max": 423.2
+      },
+      "file_mib": {
+        "raw": [
+          11.1,
+          11.0,
+          11.1
+        ],
+        "median": 11.1,
+        "mean": 11.07,
+        "std": 0.06,
+        "min": 11.0,
+        "max": 11.1
+      }
+    },
+    "4t": {
+      "load_s": {
+        "raw": [
+          0.567,
+          0.569,
+          0.567
+        ],
+        "median": 0.57,
+        "mean": 0.57,
+        "std": 0.0,
+        "min": 0.57,
+        "max": 0.57
+      },
+      "ttft_s": {
+        "raw": [
+          1.862,
+          1.9,
+          1.815
+        ],
+        "median": 1.86,
+        "mean": 1.86,
+        "std": 0.04,
+        "min": 1.81,
+        "max": 1.9
+      },
+      "pp_tps": {
+        "raw": [
+          68.74,
+          67.37,
+          70.51
+        ],
+        "median": 68.74,
+        "mean": 68.87,
+        "std": 1.57,
+        "min": 67.37,
+        "max": 70.51
+      },
+      "tg_tps": {
+        "raw": [
+          23.32,
+          23.16,
+          21.01
+        ],
+        "median": 23.16,
+        "mean": 22.5,
+        "std": 1.29,
+        "min": 21.01,
+        "max": 23.32
+      },
+      "peak_rss_mib": {
+        "raw": [
+          534.2,
+          534.0,
+          534.3
+        ],
+        "median": 534.2,
+        "mean": 534.17,
+        "std": 0.15,
+        "min": 534.0,
+        "max": 534.3
+      },
+      "pss_mib": {
+        "raw": [
+          431.8,
+          431.8,
+          431.8
+        ],
+        "median": 431.8,
+        "mean": 431.8,
+        "std": 0.0,
+        "min": 431.8,
+        "max": 431.8
+      },
+      "uss_mib": {
+        "raw": [
+          431.8,
+          431.8,
+          431.7
+        ],
+        "median": 431.8,
+        "mean": 431.77,
+        "std": 0.06,
+        "min": 431.7,
+        "max": 431.8
+      },
+      "anon_mib": {
+        "raw": [
+          423.2,
+          423.2,
+          423.2
+        ],
+        "median": 423.2,
+        "mean": 423.2,
+        "std": 0.0,
+        "min": 423.2,
+        "max": 423.2
+      },
+      "file_mib": {
+        "raw": [
+          11.1,
+          11.0,
+          11.1
+        ],
+        "median": 11.1,
+        "mean": 11.07,
+        "std": 0.06,
+        "min": 11.0,
+        "max": 11.1
+      }
+    }
+  },
+  "helix30_p16_tg128_2t": {
+    "load_s": {
+      "raw": [
+        0.557,
+        0.571,
+        0.558
+      ],
+      "median": 0.56,
+      "mean": 0.56,
+      "std": 0.01,
+      "min": 0.56,
+      "max": 0.57
+    },
+    "ttft_s": {
+      "raw": [
+        0.298,
+        0.309,
+        0.299
+      ],
+      "median": 0.3,
+      "mean": 0.3,
+      "std": 0.01,
+      "min": 0.3,
+      "max": 0.31
+    },
+    "pp_tps": {
+      "raw": [
+        93.91,
+        90.52,
+        93.54
+      ],
+      "median": 93.54,
+      "mean": 92.66,
+      "std": 1.86,
+      "min": 90.52,
+      "max": 93.91
+    },
+    "tg_tps": {
+      "raw": [
+        24.7,
+        24.59,
+        24.83
+      ],
+      "median": 24.7,
+      "mean": 24.71,
+      "std": 0.12,
+      "min": 24.59,
+      "max": 24.83
+    },
+    "peak_rss_mib": {
+      "raw": [
+        534.2,
+        534.1,
+        534.2
+      ],
+      "median": 534.2,
+      "mean": 534.17,
+      "std": 0.06,
+      "min": 534.1,
+      "max": 534.2
+    },
+    "pss_mib": {
+      "raw": [
+        432.2,
+        432.2,
+        432.2
+      ],
+      "median": 432.2,
+      "mean": 432.2,
+      "std": 0.0,
+      "min": 432.2,
+      "max": 432.2
+    },
+    "uss_mib": {
+      "raw": [
+        432.2,
+        432.2,
+        432.1
+      ],
+      "median": 432.2,
+      "mean": 432.17,
+      "std": 0.06,
+      "min": 432.1,
+      "max": 432.2
+    },
+    "anon_mib": {
+      "raw": [
+        422.5,
+        422.5,
+        422.5
+      ],
+      "median": 422.5,
+      "mean": 422.5,
+      "std": 0.0,
+      "min": 422.5,
+      "max": 422.5
+    },
+    "file_mib": {
+      "raw": [
+        12.1,
+        12.2,
+        12.1
+      ],
+      "median": 12.1,
+      "mean": 12.13,
+      "std": 0.06,
+      "min": 12.1,
+      "max": 12.2
+    }
+  },
+  "helix30_no_repack_2t": {
+    "load_s": {
+      "raw": [
+        0.054,
+        0.045,
+        0.049
+      ],
+      "median": 0.05,
+      "mean": 0.05,
+      "std": 0.0,
+      "min": 0.04,
+      "max": 0.05
+    },
+    "ttft_s": {
+      "raw": [
+        0.886,
+        0.903,
+        0.88
+      ],
+      "median": 0.89,
+      "mean": 0.89,
+      "std": 0.01,
+      "min": 0.88,
+      "max": 0.9
+    },
+    "pp_tps": {
+      "raw": [
+        31.6,
+        31.02,
+        31.81
+      ],
+      "median": 31.6,
+      "mean": 31.48,
+      "std": 0.41,
+      "min": 31.02,
+      "max": 31.81
+    },
+    "tg_tps": {
+      "raw": [
+        16.3,
+        16.55,
+        16.4
+      ],
+      "median": 16.4,
+      "mean": 16.42,
+      "std": 0.13,
+      "min": 16.3,
+      "max": 16.55
+    },
+    "peak_rss_mib": {
+      "raw": [
+        412.2,
+        412.3,
+        412.1
+      ],
+      "median": 412.2,
+      "mean": 412.2,
+      "std": 0.1,
+      "min": 412.1,
+      "max": 412.3
+    },
+    "pss_mib": {
+      "raw": [
+        410.1,
+        410.1,
+        410.1
+      ],
+      "median": 410.1,
+      "mean": 410.1,
+      "std": 0.0,
+      "min": 410.1,
+      "max": 410.1
+    },
+    "uss_mib": {
+      "raw": [
+        410.1,
+        410.1,
+        410.1
+      ],
+      "median": 410.1,
+      "mean": 410.1,
+      "std": 0.0,
+      "min": 410.1,
+      "max": 410.1
+    },
+    "anon_mib": {
+      "raw": [
+        29.4,
+        29.4,
+        29.4
+      ],
+      "median": 29.4,
+      "mean": 29.4,
+      "std": 0.0,
+      "min": 29.4,
+      "max": 29.4
+    },
+    "file_mib": {
+      "raw": [
+        383.2,
+        383.1,
+        383.2
+      ],
+      "median": 383.2,
+      "mean": 383.17,
+      "std": 0.06,
+      "min": 383.1,
+      "max": 383.2
+    }
+  },
+  "parity_p16_vs_vnni21": {
+    "tok28": {
+      "max_abs_err": 1.3519580364227295,
+      "cosine": 0.9956590800198227,
+      "top1_p16": 785,
+      "top1_vnni21": 785,
+      "top1_match": true
+    },
+    "tok128": {
+      "max_abs_err": 1.949920892715454,
+      "cosine": 0.997152087269714,
+      "top1_p16": 151668,
+      "top1_vnni21": 151668,
+      "top1_match": true
+    }
+  },
+  "llama_bench": [
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 1,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 28,
+      "n_gen": 0,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:37:11Z",
+      "avg_ns": 821268568,
+      "stddev_ns": 2851190,
+      "avg_ts": 34.093872,
+      "stddev_ts": 0.118593,
+      "samples_ns": [
+        823034445,
+        822791815,
+        817979445
+      ],
+      "samples_ts": [
+        34.0204,
+        34.0305,
+        34.2307
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 1,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 128,
+      "n_gen": 0,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:37:14Z",
+      "avg_ns": 3317230388,
+      "stddev_ns": 3682453,
+      "avg_ts": 38.586438,
+      "stddev_ts": 0.042817,
+      "samples_ns": [
+        3321092288,
+        3313760567,
+        3316838311
+      ],
+      "samples_ts": [
+        38.5415,
+        38.6268,
+        38.591
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 1,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 0,
+      "n_gen": 64,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:37:27Z",
+      "avg_ns": 5138845781,
+      "stddev_ns": 58315830,
+      "avg_ts": 12.455221,
+      "stddev_ts": 0.140425,
+      "samples_ns": [
+        5103792336,
+        5106581263,
+        5206163746
+      ],
+      "samples_ts": [
+        12.5397,
+        12.5328,
+        12.2931
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 1,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:37:43Z",
+      "avg_ns": 10268674569,
+      "stddev_ns": 75897528,
+      "avg_ts": 12.465549,
+      "stddev_ts": 0.09218,
+      "samples_ns": [
+        10191235343,
+        10342930214,
+        10271858150
+      ],
+      "samples_ts": [
+        12.5598,
+        12.3756,
+        12.4612
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 2,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 28,
+      "n_gen": 0,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:38:14Z",
+      "avg_ns": 455122291,
+      "stddev_ns": 8417760,
+      "avg_ts": 61.535883,
+      "stddev_ts": 1.131946,
+      "samples_ns": [
+        453345002,
+        464286754,
+        447735118
+      ],
+      "samples_ts": [
+        61.7631,
+        60.3076,
+        62.537
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 2,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 128,
+      "n_gen": 0,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:38:16Z",
+      "avg_ns": 1818631196,
+      "stddev_ns": 63417120,
+      "avg_ts": 70.438959,
+      "stddev_ts": 2.424443,
+      "samples_ns": [
+        1889020826,
+        1800920835,
+        1765951927
+      ],
+      "samples_ts": [
+        67.76,
+        71.0748,
+        72.4822
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 2,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 0,
+      "n_gen": 64,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:38:23Z",
+      "avg_ns": 2973958728,
+      "stddev_ns": 27554313,
+      "avg_ts": 21.521367,
+      "stddev_ts": 0.199025,
+      "samples_ns": [
+        3003247217,
+        2970079170,
+        2948549797
+      ],
+      "samples_ts": [
+        21.3103,
+        21.5482,
+        21.7056
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 2,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:38:32Z",
+      "avg_ns": 5942613684,
+      "stddev_ns": 45505583,
+      "avg_ts": 21.540182,
+      "stddev_ts": 0.164241,
+      "samples_ns": [
+        5994972147,
+        5920267953,
+        5912600953
+      ],
+      "samples_ts": [
+        21.3512,
+        21.6206,
+        21.6487
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 4,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 28,
+      "n_gen": 0,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:38:50Z",
+      "avg_ns": 311484102,
+      "stddev_ns": 31631373,
+      "avg_ts": 90.535624,
+      "stddev_ts": 9.514903,
+      "samples_ns": [
+        339337775,
+        318018771,
+        277095761
+      ],
+      "samples_ts": [
+        82.5137,
+        88.0451,
+        101.048
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 4,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 128,
+      "n_gen": 0,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:38:51Z",
+      "avg_ns": 1034150903,
+      "stddev_ns": 22571612,
+      "avg_ts": 123.812023,
+      "stddev_ts": 2.679301,
+      "samples_ns": [
+        1059279587,
+        1015595938,
+        1027577186
+      ],
+      "samples_ts": [
+        120.837,
+        126.034,
+        124.565
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 4,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 0,
+      "n_gen": 64,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:38:55Z",
+      "avg_ns": 1988274822,
+      "stddev_ns": 63270516,
+      "avg_ts": 32.210161,
+      "stddev_ts": 1.011261,
+      "samples_ns": [
+        1967859911,
+        1937732119,
+        2059232436
+      ],
+      "samples_ts": [
+        32.5226,
+        33.0283,
+        31.0795
+      ]
+    },
+    {
+      "build_commit": "009a11332",
+      "build_number": 8737,
+      "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+      "gpu_info": "",
+      "backends": "CPU",
+      "model_filename": "models/qwen3-0.6b/model.gguf",
+      "model_type": "qwen3 0.6B Q4_K - Medium",
+      "model_size": 478268416,
+      "model_n_params": 751632384,
+      "n_batch": 2048,
+      "n_ubatch": 512,
+      "n_threads": 4,
+      "cpu_mask": "0x0",
+      "cpu_strict": false,
+      "poll": 50,
+      "type_k": "f16",
+      "type_v": "f16",
+      "n_gpu_layers": 99,
+      "n_cpu_moe": 0,
+      "split_mode": "layer",
+      "main_gpu": 0,
+      "no_kv_offload": false,
+      "flash_attn": false,
+      "devices": "auto",
+      "tensor_split": "0.00",
+      "tensor_buft_overrides": "none",
+      "use_mmap": true,
+      "use_direct_io": false,
+      "embeddings": false,
+      "no_op_offload": 0,
+      "no_host": false,
+      "fit_target": 0,
+      "fit_min_ctx": 0,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "n_depth": 0,
+      "test_time": "2026-12-28T12:39:01Z",
+      "avg_ns": 3967353925,
+      "stddev_ns": 52921862,
+      "avg_ts": 32.267131,
+      "stddev_ts": 0.428803,
+      "samples_ns": [
+        4024769120,
+        3956766621,
+        3920526034
+      ],
+      "samples_ts": [
+        31.8031,
+        32.3496,
+        32.6487
+      ]
+    }
+  ]
+}

@@ -1,0 +1,304 @@
+{
+  "model": "models/qwen3-0.6b/model.gguf",
+  "comparisons": {
+    "apples_28": {
+      "llama_greedy_8": [
+        785,
+        3405,
+        4977,
+        311,
+        387,
+        10161,
+        369,
+        279
+      ],
+      "modes": {
+        "p16_f16kv_b32": {
+          "n_logits": 151936,
+          "cosine": 0.9975681922,
+          "max_abs_err": 1.085841,
+          "mean_abs_err": 0.178787,
+          "mean_rel_err": 0.429778,
+          "top1_ref": 785,
+          "top1_got": 785,
+          "top1_match": true,
+          "top5_ref": [
+            785,
+            1249,
+            2132,
+            3862,
+            32
+          ],
+          "top5_got": [
+            785,
+            1249,
+            2132,
+            3862,
+            10061
+          ],
+          "top5_overlap": 4
+        },
+        "p16_f32kv_b32": {
+          "n_logits": 151936,
+          "cosine": 0.9956193217,
+          "max_abs_err": 1.482588,
+          "mean_abs_err": 0.239832,
+          "mean_rel_err": 0.678661,
+          "top1_ref": 785,
+          "top1_got": 785,
+          "top1_match": true,
+          "top5_ref": [
+            785,
+            1249,
+            2132,
+            3862,
+            32
+          ],
+          "top5_got": [
+            785,
+            1249,
+            2132,
+            3862,
+            32
+          ],
+          "top5_overlap": 5
+        },
+        "norepack_f16kv": {
+          "n_logits": 151936,
+          "cosine": 0.9968967815,
+          "max_abs_err": 1.250818,
+          "mean_abs_err": 0.202174,
+          "mean_rel_err": 0.538381,
+          "top1_ref": 785,
+          "top1_got": 785,
+          "top1_match": true,
+          "top5_ref": [
+            785,
+            1249,
+            2132,
+            3862,
+            32
+          ],
+          "top5_got": [
+            785,
+            1249,
+            3862,
+            2132,
+            32
+          ],
+          "top5_overlap": 5
+        },
+        "avx2_f32_f32kv": {
+          "n_logits": 151936,
+          "cosine": 0.9965117239,
+          "max_abs_err": 1.308036,
+          "mean_abs_err": 0.220015,
+          "mean_rel_err": 0.536256,
+          "top1_ref": 785,
+          "top1_got": 785,
+          "top1_match": true,
+          "top5_ref": [
+            785,
+            1249,
+            2132,
+            3862,
+            32
+          ],
+          "top5_got": [
+            785,
+            1249,
+            2132,
+            3862,
+            32
+          ],
+          "top5_overlap": 5
+        }
+      }
+    },
+    "cpu_short": {
+      "llama_greedy_8": null,
+      "modes": {
+        "p16_f16kv_b32": {
+          "n_logits": 151936,
+          "cosine": 0.9971450547,
+          "max_abs_err": 1.259422,
+          "mean_abs_err": 0.176838,
+          "mean_rel_err": 0.685645,
+          "top1_ref": 641,
+          "top1_got": 641,
+          "top1_match": true,
+          "top5_ref": [
+            641,
+            1,
+            785,
+            39814,
+            3675
+          ],
+          "top5_got": [
+            641,
+            1,
+            39814,
+            3675,
+            32
+          ],
+          "top5_overlap": 4
+        },
+        "p16_f32kv_b32": {
+          "n_logits": 151936,
+          "cosine": 0.9958488326,
+          "max_abs_err": 1.273143,
+          "mean_abs_err": 0.23016,
+          "mean_rel_err": 0.723464,
+          "top1_ref": 641,
+          "top1_got": 641,
+          "top1_match": true,
+          "top5_ref": [
+            641,
+            1,
+            785,
+            39814,
+            3675
+          ],
+          "top5_got": [
+            641,
+            1,
+            3675,
+            785,
+            32
+          ],
+          "top5_overlap": 4
+        },
+        "norepack_f16kv": {
+          "n_logits": 151936,
+          "cosine": 0.997198202,
+          "max_abs_err": 1.001419,
+          "mean_abs_err": 0.1882,
+          "mean_rel_err": 0.68488,
+          "top1_ref": 641,
+          "top1_got": 641,
+          "top1_match": true,
+          "top5_ref": [
+            641,
+            1,
+            785,
+            39814,
+            3675
+          ],
+          "top5_got": [
+            641,
+            1,
+            785,
+            32,
+            39814
+          ],
+          "top5_overlap": 4
+        },
+        "avx2_f32_f32kv": {
+          "n_logits": 151936,
+          "cosine": 0.9953082601,
+          "max_abs_err": 1.248827,
+          "mean_abs_err": 0.241924,
+          "mean_rel_err": 0.753183,
+          "top1_ref": 641,
+          "top1_got": 641,
+          "top1_match": true,
+          "top5_ref": [
+            641,
+            1,
+            785,
+            39814,
+            3675
+          ],
+          "top5_got": [
+            641,
+            32,
+            1,
+            785,
+            3675
+          ],
+          "top5_overlap": 4
+        }
+      }
+    },
+    "repeat_128": {
+      "llama_greedy_8": null,
+      "modes": {
+        "p16_f16kv_b32": {
+          "n_logits": 151936,
+          "cosine": 0.9959641261,
+          "max_abs_err": 2.707638,
+          "mean_abs_err": 0.462108,
+          "mean_rel_err": 0.448276,
+          "top1_ref": 151668,
+          "top1_got": 151668,
+          "top1_match": true,
+          "top5_ref": [
+            151668,
+            32313,
+            151667,
+            334,
+            32
+          ],
+          "top5_got": [
+            151668,
+            32313,
+            334,
+            151667,
+            32
+          ],
+          "top5_overlap": 5
+        },
+        "p16_f32kv_b32": {
+          "n_logits": 151936,
+          "cosine": 0.9961580126,
+          "max_abs_err": 3.014628,
+          "mean_abs_err": 0.403193,
+          "mean_rel_err": 0.428152,
+          "top1_ref": 151668,
+          "top1_got": 151668,
+          "top1_match": true,
+          "top5_ref": [
+            151668,
+            32313,
+            151667,
+            334,
+            32
+          ],
+          "top5_got": [
+            151668,
+            32313,
+            334,
+            151667,
+            32
+          ],
+          "top5_overlap": 5
+        },
+        "norepack_f16kv": {
+          "n_logits": 151936,
+          "cosine": 0.9937105144,
+          "max_abs_err": 3.010206,
+          "mean_abs_err": 0.531216,
+          "mean_rel_err": 0.506818,
+          "top1_ref": 151668,
+          "top1_got": 151668,
+          "top1_match": true,
+          "top5_ref": [
+            151668,
+            32313,
+            151667,
+            334,
+            32
+          ],
+          "top5_got": [
+            151668,
+            32313,
+            334,
+            151667,
+            32
+          ],
+          "top5_overlap": 5
+        }
+      }
+    }
+  }
+}

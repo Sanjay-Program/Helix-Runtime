@@ -1,0 +1,98 @@
+{
+  "version": "helix-2.1",
+  "timestamp": "2026-12-28T12:17:28Z",
+  "host": {
+    "os": "Fedora Linux 43 (Workstation Edition)",
+    "kernel": "7.3.6-100.fc43.x86_64",
+    "cpu": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+    "cores_physical": 4,
+    "threads_logical": 8,
+    "ram_gib": 7.4,
+    "governor": "powersave",
+    "simd_detected": "AVX-512VNNI AVX-512F AVX-512VL AVX-512BW AVX-512DQ AVX2 FMA AVX SSE2"
+  },
+  "toolchain": {
+    "compiler": "GCC 15.3.1",
+    "cmake": "3.31.11",
+    "build_type": "Release"
+  },
+  "model": {
+    "path": "models/qwen3-0.6b/model.gguf",
+    "sha256": "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14",
+    "size_bytes": 484220320,
+    "quantization": "Q4_K_M",
+    "ctx_size": 512,
+    "kv_type": "f16",
+    "kv_cache_mib": 56.0,
+    "scratch_mib": 1.7
+  },
+  "kernel_microbench_1024x1024_1t": {
+    "Q4_K": {
+      "scalar": { "ns_per_blk": 126.19, "gbps": 1.14, "gops": 4.06 },
+      "avx2-f32": { "ns_per_blk": 60.39, "gbps": 2.38, "gops": 8.48 },
+      "avx2-i8": { "ns_per_blk": 36.97, "gbps": 3.90, "gops": 13.85 },
+      "avx512-vnni-256-4row": { "ns_per_blk": 25.26, "gbps": 5.70, "gops": 20.27 }
+    },
+    "Q5_K": {
+      "scalar": { "ns_per_blk": 162.56, "gbps": 1.08, "gops": 3.15 },
+      "avx2-i8": { "ns_per_blk": 51.80, "gbps": 3.40, "gops": 9.88 },
+      "avx512-vnni": { "ns_per_blk": 37.02, "gbps": 4.75, "gops": 13.83 }
+    },
+    "Q6_K": {
+      "scalar": { "ns_per_blk": 627.42, "gbps": 0.33, "gops": 0.82 },
+      "avx2-f32": { "ns_per_blk": 83.66, "gbps": 2.51, "gops": 6.12 },
+      "avx2-i8": { "ns_per_blk": 50.74, "gbps": 4.14, "gops": 10.09 },
+      "avx512-vnni": { "ns_per_blk": 22.65, "gbps": 9.27, "gops": 22.61 }
+    }
+  },
+  "q4k_dram_205mib_1t": {
+    "vnni_512_matvec4_ms": 49.20,
+    "vnni_512_matvec4_gbps": 3.69,
+    "vnni_256_1row_ms": 37.85,
+    "vnni_256_1row_gbps": 4.80,
+    "vnni_256_4row_ms": 32.77,
+    "vnni_256_4row_gbps": 5.54
+  },
+  "helix_2_1_pp28_tg64_5reps": {
+    "1t": {
+      "pp_tps": [26.06, 24.62, 26.35, 26.03, 26.84],
+      "pp_median": 26.06,
+      "tg_tps": [12.98, 13.60, 13.32, 13.51, 13.55],
+      "tg_median": 13.51,
+      "ttft_s": [1.075, 1.137, 1.063, 1.076, 1.043],
+      "peak_rss_mib": [411.4, 411.2, 411.5, 411.3, 411.3]
+    },
+    "2t": {
+      "pp_tps": [47.21, 46.08, 49.10, 48.08, 46.16],
+      "pp_median": 47.21,
+      "tg_tps": [23.87, 23.90, 22.93, 22.66, 22.87],
+      "tg_median": 22.93,
+      "ttft_s": [0.593, 0.608, 0.570, 0.582, 0.607],
+      "peak_rss_mib": [411.0, 411.4, 411.5, 410.9, 411.0]
+    },
+    "4t": {
+      "pp_tps": [72.23, 53.88, 55.29, 53.45, 69.30],
+      "pp_median": 55.29,
+      "tg_tps": [32.01, 30.90, 33.13, 31.81, 29.36],
+      "tg_median": 31.81,
+      "ttft_s": [0.388, 0.520, 0.506, 0.524, 0.404],
+      "peak_rss_mib": [411.1, 411.0, 410.8, 410.9, 411.0]
+    }
+  },
+  "memory_breakdown_mib": {
+    "peak_rss": 411.0,
+    "pss": 409.1,
+    "uss": 409.0,
+    "anon": 28.4,
+    "file_backed": 383.3,
+    "kv_cache_f16_ctx512": 56.0,
+    "scratch": 1.7
+  },
+  "llama_cpp_bench_r3": {
+    "build": "009a11332 (8737)",
+    "1t": { "pp_tps": 52.08, "pp_std": 1.64, "tg_tps": 18.28, "tg_std": 0.22 },
+    "2t": { "pp_tps": 92.99, "pp_std": 0.24, "tg_tps": 32.14, "tg_std": 0.06, "peak_rss_mib": 746.8 },
+    "4t": { "pp_tps": 160.89, "pp_std": 10.91, "tg_tps": 41.32, "tg_std": 0.54 }
+  },
+  "ctest": "17/17 passed (1.65s)"
+}

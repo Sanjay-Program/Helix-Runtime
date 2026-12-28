@@ -1,0 +1,70 @@
+{
+  "timestamp": "2026-12-28T11:47:39Z",
+  "host": {
+    "os": "Fedora Linux 43 (Workstation Edition)",
+    "kernel": "7.3.6-100.fc43.x86_64",
+    "cpu": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+    "cores_physical": 4,
+    "threads_logical": 8,
+    "ram_gib": 7.4,
+    "governor": "powersave",
+    "simd_detected": "AVX-512VNNI AVX-512F AVX-512VL AVX-512BW AVX-512DQ AVX2 FMA AVX SSE2"
+  },
+  "toolchain": {
+    "compiler": "GCC 15.3.1",
+    "cmake": "3.31.11",
+    "build_type": "Release"
+  },
+  "model": {
+    "path": "models/qwen3-0.6b/model.gguf",
+    "source_repo": "bartowski/Qwen_Qwen3-0.6B-GGUF",
+    "filename": "Qwen_Qwen3-0.6B-Q4_K_M.gguf",
+    "sha256": "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14",
+    "size_bytes": 484220320,
+    "architecture": "qwen3",
+    "quantization": "Q4_K_M",
+    "tensors": { "F32": 113, "Q4_K": 169, "Q6_K": 29 }
+  },
+  "kernel_microbench_1024x1024_1t": {
+    "Q4_K": {
+      "scalar": { "ns_per_blk": 127.71, "gbps": 1.13, "gops": 4.01, "max_err": 0.0 },
+      "avx2-f32": { "ns_per_blk": 59.67, "gbps": 2.41, "gops": 8.58, "max_err": 3.0518e-5 },
+      "avx2-i8": { "ns_per_blk": 36.22, "gbps": 3.98, "gops": 14.13, "max_err": 0.58192 },
+      "avx512-vnni": { "ns_per_blk": 27.91, "gbps": 5.16, "gops": 18.35, "max_err": 0.58192 }
+    },
+    "Q5_K": {
+      "scalar": { "ns_per_blk": 150.42, "gbps": 1.17, "gops": 3.40, "max_err": 0.0 },
+      "avx2-f32": { "ns_per_blk": 157.17, "gbps": 1.12, "gops": 3.26, "max_err": 0.0 },
+      "avx2-i8": { "ns_per_blk": 60.42, "gbps": 2.91, "gops": 8.47, "max_err": 0.99585 },
+      "avx512-vnni": { "ns_per_blk": 37.11, "gbps": 4.74, "gops": 13.80, "max_err": 0.99585 }
+    },
+    "Q6_K": {
+      "scalar": { "ns_per_blk": 606.71, "gbps": 0.35, "gops": 0.84, "max_err": 0.0 },
+      "avx2-f32": { "ns_per_blk": 80.52, "gbps": 2.61, "gops": 6.36, "max_err": 2.8133e-5 },
+      "avx2-i8": { "ns_per_blk": 51.03, "gbps": 4.12, "gops": 10.03, "max_err": 0.42395 },
+      "avx512-vnni": { "ns_per_blk": 22.54, "gbps": 9.32, "gops": 22.72, "max_err": 0.42395 }
+    }
+  },
+  "end_to_end_pp28_tg64_ctx512": {
+    "helix_v1_avx2_f32_f32kv": {
+      "1t": { "pp_tps": 5.89, "tg_tps": 5.97, "ttft_s": 4.755, "peak_rss_mib": 419.7, "kv_mib": 112.0 },
+      "2t": { "pp_tps": 10.83, "tg_tps": 10.51, "ttft_s": 2.586, "peak_rss_mib": 419.5, "kv_mib": 112.0 },
+      "4t": { "pp_tps": 14.46, "tg_tps": 13.81, "ttft_s": 1.937, "peak_rss_mib": 419.3, "kv_mib": 112.0 }
+    },
+    "helix_v2_avx2_i8_f16kv": {
+      "2t": { "pp_tps": 27.41, "tg_tps": 10.61, "ttft_s": 1.022, "peak_rss_mib": 410.6, "pss_mib": 408.8, "uss_mib": 408.8, "anon_mib": 28.4, "file_mib": 383.0, "kv_mib": 56.0 }
+    },
+    "helix_v2_vnni_f16kv": {
+      "1t": { "pp_tps": 23.14, "tg_tps": 9.76, "ttft_s": 1.210, "peak_rss_mib": 410.9, "pss_mib": 408.5, "uss_mib": 408.4, "anon_mib": 28.4, "file_mib": 382.8, "kv_mib": 56.0 },
+      "2t": { "pp_tps": 38.33, "tg_tps": 14.30, "ttft_s": 0.730, "peak_rss_mib": 410.7, "pss_mib": 408.5, "uss_mib": 408.5, "anon_mib": 28.4, "file_mib": 382.6, "kv_mib": 56.0 },
+      "4t": { "pp_tps": 49.63, "tg_tps": 17.01, "ttft_s": 0.564, "peak_rss_mib": 410.6, "pss_mib": 408.5, "uss_mib": 408.5, "anon_mib": 28.4, "file_mib": 382.8, "kv_mib": 56.0 }
+    },
+    "llama_cpp_bench_r3": {
+      "build": "009a11332 (8737)",
+      "1t": { "pp_tps": 52.08, "pp_std": 1.64, "tg_tps": 18.28, "tg_std": 0.22 },
+      "2t": { "pp_tps": 92.99, "pp_std": 0.24, "tg_tps": 32.14, "tg_std": 0.06, "peak_rss_mib": 746.8 },
+      "4t": { "pp_tps": 160.89, "pp_std": 10.91, "tg_tps": 41.32, "tg_std": 0.54 }
+    }
+  },
+  "ctest_result": "17/17 passed (1.57s)"
+}

@@ -1,0 +1,673 @@
+{
+  "helix_version": "3.3",
+  "irregular_concurrency": [
+    {
+      "len": 1,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 1,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 1,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 2,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 2,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 2,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 3,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 3,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 3,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 4,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 4,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 4,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 5,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 5,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 5,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 6,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 6,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 6,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 7,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 7,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 7,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 9,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 9,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 9,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 13,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 13,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 13,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 31,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 31,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 31,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 32,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 32,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 32,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 33,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 33,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 33,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 35,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 35,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 35,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 63,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 63,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 63,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 64,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 64,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 64,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 65,
+      "threads": 2,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 65,
+      "threads": 3,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    },
+    {
+      "len": 65,
+      "threads": 4,
+      "max_diff_vs_1t": 0.0,
+      "exact": true
+    }
+  ],
+  "attention_tiles": [
+    {
+      "kernel": "avx2-f32",
+      "kv": "f16",
+      "len": 31,
+      "cos": 0.99999996,
+      "max_diff": 0.002693,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f16",
+      "len": 32,
+      "cos": 0.99999996,
+      "max_diff": 0.002277,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f16",
+      "len": 33,
+      "cos": 0.99999997,
+      "max_diff": 0.001913,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f16",
+      "len": 63,
+      "cos": 0.99999998,
+      "max_diff": 0.002167,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f16",
+      "len": 64,
+      "cos": 0.99999998,
+      "max_diff": 0.00171,
+      "top1_std": 5852,
+      "top1_onl": 5852,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f16",
+      "len": 65,
+      "cos": 0.99999997,
+      "max_diff": 0.002581,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f16",
+      "len": 129,
+      "cos": 0.99999997,
+      "max_diff": 0.002142,
+      "top1_std": 13,
+      "top1_onl": 13,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f32",
+      "len": 31,
+      "cos": 1.0,
+      "max_diff": 1.4e-05,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f32",
+      "len": 32,
+      "cos": 1.0,
+      "max_diff": 2.3e-05,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f32",
+      "len": 33,
+      "cos": 1.0,
+      "max_diff": 1.8e-05,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f32",
+      "len": 63,
+      "cos": 1.0,
+      "max_diff": 2e-05,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f32",
+      "len": 64,
+      "cos": 1.0,
+      "max_diff": 1.7e-05,
+      "top1_std": 5852,
+      "top1_onl": 5852,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f32",
+      "len": 65,
+      "cos": 1.0,
+      "max_diff": 2.3e-05,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "avx2-f32",
+      "kv": "f32",
+      "len": 129,
+      "cos": 1.0,
+      "max_diff": 1.7e-05,
+      "top1_std": 13,
+      "top1_onl": 13,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f16",
+      "len": 31,
+      "cos": 0.99795599,
+      "max_diff": 0.569148,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f16",
+      "len": 32,
+      "cos": 0.99732217,
+      "max_diff": 0.644768,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f16",
+      "len": 33,
+      "cos": 0.99788799,
+      "max_diff": 0.702625,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f16",
+      "len": 63,
+      "cos": 0.99839874,
+      "max_diff": 0.505133,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f16",
+      "len": 64,
+      "cos": 0.99849433,
+      "max_diff": 0.55947,
+      "top1_std": 5852,
+      "top1_onl": 5852,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f16",
+      "len": 65,
+      "cos": 0.99818575,
+      "max_diff": 0.593032,
+      "top1_std": 271,
+      "top1_onl": 198,
+      "top1_match": false
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f16",
+      "len": 129,
+      "cos": 0.99780724,
+      "max_diff": 0.568164,
+      "top1_std": 13,
+      "top1_onl": 13,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f32",
+      "len": 31,
+      "cos": 0.99686848,
+      "max_diff": 0.802605,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f32",
+      "len": 32,
+      "cos": 0.9979864,
+      "max_diff": 0.496275,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f32",
+      "len": 33,
+      "cos": 0.99768697,
+      "max_diff": 0.846972,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f32",
+      "len": 63,
+      "cos": 0.99827194,
+      "max_diff": 0.788495,
+      "top1_std": 11,
+      "top1_onl": 198,
+      "top1_match": false
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f32",
+      "len": 64,
+      "cos": 0.99842184,
+      "max_diff": 0.680681,
+      "top1_std": 5852,
+      "top1_onl": 5852,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f32",
+      "len": 65,
+      "cos": 0.99775562,
+      "max_diff": 0.617868,
+      "top1_std": 198,
+      "top1_onl": 198,
+      "top1_match": true
+    },
+    {
+      "kernel": "vnni",
+      "kv": "f32",
+      "len": 129,
+      "cos": 0.99698193,
+      "max_diff": 0.731017,
+      "top1_std": 13,
+      "top1_onl": 13,
+      "top1_match": true
+    }
+  ],
+  "long_context": [
+    {
+      "ctx": 512,
+      "prompt_len": 480,
+      "kv": "f16",
+      "attn": "online",
+      "stats": {
+        "load": "0.427s",
+        "ttft": "3.524s",
+        "prefill": "480",
+        "gen": "16",
+        "decode": "15",
+        "peak_rss": "478.2",
+        "pss": "476.2",
+        "uss": "476.2",
+        "anon": "461.6",
+        "file": "16.9"
+      },
+      "stderr": "[load] 0.427s | t=4 ctx=512 batch=64 kv=f16(56.0 MiB) scratch=4.7 MiB file=461.8 MiB | kernel=avx512-vnni\n[prompt] 480 tokens\n[stats] load=0.427s ttft=3.524s prefill=480 tok (136.22 tok/s) gen=16 tok decode=15 steps (16.51 tok/s) peak_rss=478.2 MiB pss=476.2 MiB uss=476.2 MiB anon=461.6 MiB file=16.9 MiB"
+    },
+    {
+      "ctx": 512,
+      "prompt_len": 480,
+      "kv": "f32",
+      "attn": "online",
+      "stats": {
+        "load": "0.388s",
+        "ttft": "4.820s",
+        "prefill": "480",
+        "gen": "16",
+        "decode": "15",
+        "peak_rss": "531.8",
+        "pss": "530.4",
+        "uss": "530.4",
+        "anon": "515.9",
+        "file": "16.9"
+      },
+      "stderr": "[load] 0.388s | t=4 ctx=512 batch=64 kv=f32(112.0 MiB) scratch=4.7 MiB file=461.8 MiB | kernel=avx512-vnni\n[prompt] 480 tokens\n[stats] load=0.388s ttft=4.820s prefill=480 tok (99.58 tok/s) gen=16 tok decode=15 steps (18.62 tok/s) peak_rss=531.8 MiB pss=530.4 MiB uss=530.4 MiB anon=515.9 MiB file=16.9 MiB"
+    },
+    {
+      "ctx": 2048,
+      "prompt_len": 1024,
+      "kv": "f16",
+      "attn": "online",
+      "stats": {
+        "load": "0.456s",
+        "ttft": "12.040s",
+        "prefill": "1024",
+        "gen": "16",
+        "decode": "15",
+        "peak_rss": "540.4",
+        "pss": "538.7",
+        "uss": "538.7",
+        "anon": "521.9",
+        "file": "19.2"
+      },
+      "stderr": "[load] 0.456s | t=4 ctx=2048 batch=64 kv=f16(224.0 MiB) scratch=5.1 MiB file=461.8 MiB | kernel=avx512-vnni\n[prompt] 1024 tokens\n[stats] load=0.456s ttft=12.040s prefill=1024 tok (85.05 tok/s) gen=16 tok decode=15 steps (17.71 tok/s) peak_rss=540.4 MiB pss=538.7 MiB uss=538.7 MiB anon=521.9 MiB file=19.2 MiB"
+    },
+    {
+      "ctx": 2048,
+      "prompt_len": 512,
+      "kv": "f32",
+      "attn": "online",
+      "stats": {
+        "load": "0.389s",
+        "ttft": "3.620s",
+        "prefill": "512",
+        "gen": "16",
+        "decode": "15",
+        "peak_rss": "540.2",
+        "pss": "538.5",
+        "uss": "538.4",
+        "anon": "523.7",
+        "file": "17.2"
+      },
+      "stderr": "[load] 0.389s | t=4 ctx=2048 batch=64 kv=f32(448.0 MiB) scratch=5.1 MiB file=461.8 MiB | kernel=avx512-vnni\n[prompt] 512 tokens\n[stats] load=0.389s ttft=3.620s prefill=512 tok (141.45 tok/s) gen=16 tok decode=15 steps (25.60 tok/s) peak_rss=540.2 MiB pss=538.5 MiB uss=538.4 MiB anon=523.7 MiB file=17.2 MiB"
+    },
+    {
+      "ctx": 4096,
+      "prompt_len": 1024,
+      "kv": "f16",
+      "attn": "online",
+      "stats": {
+        "load": "0.387s",
+        "ttft": "9.132s",
+        "prefill": "1024",
+        "gen": "16",
+        "decode": "15",
+        "peak_rss": "541.4",
+        "pss": "539.7",
+        "uss": "539.7",
+        "anon": "522.9",
+        "file": "19.2"
+      },
+      "stderr": "[load] 0.387s | t=4 ctx=4096 batch=64 kv=f16(448.0 MiB) scratch=5.6 MiB file=461.8 MiB | kernel=avx512-vnni\n[prompt] 1024 tokens\n[stats] load=0.387s ttft=9.132s prefill=1024 tok (112.14 tok/s) gen=16 tok decode=15 steps (25.77 tok/s) peak_rss=541.4 MiB pss=539.7 MiB uss=539.7 MiB anon=522.9 MiB file=19.2 MiB"
+    }
+  ],
+  "elapsed_s": 198.1
+}
