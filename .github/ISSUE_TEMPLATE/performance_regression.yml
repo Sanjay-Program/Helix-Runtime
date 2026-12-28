@@ -1,0 +1,26 @@
+name: Performance regression
+description: Report a throughput, latency, or memory regression with reproducible hardware details.
+title: "[Perf] "
+labels: ["performance"]
+body:
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware & OS
+      description: CPU model, core count, RAM, Linux kernel, governor, CPU frequency, compiler version.
+    validations:
+      required: true
+  - type: textarea
+    id: model
+    attributes:
+      label: Model & settings
+      description: Model name, quantization, SHA-256, ctx-size, batch-size, threads, kv-type, attn mode, repack mode.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Before / After measurements
+      description: Include exact command, warm-up, repetitions, median, min/max, and Peak RSS/PSS.
+    validations:
+      required: true
