@@ -38,7 +38,8 @@ uint32_t bdna_detect_simd(void) {
                             if (ebx & (1U << 16)) flags |= BDNA_SIMD_AVX512F;
                             if (ebx & (1U << 17)) flags |= BDNA_SIMD_AVX512DQ;
                             if (ebx & (1U << 30)) flags |= BDNA_SIMD_AVX512BW;
-                            if (ecx & (1U << 1)) flags |= BDNA_SIMD_AVX512VL;
+                            if (ecx & (1U << 1))  flags |= BDNA_SIMD_AVX512VL;
+                            if (ecx & (1U << 11)) flags |= BDNA_SIMD_AVX512_VNNI;
                         }
                     }
                 }
@@ -62,6 +63,7 @@ uint32_t bdna_detect_simd(void) {
 const char* bdna_simd_name(uint32_t flags) {
     static _Thread_local char buf[256];
     buf[0] = '\0';
+    if (flags & BDNA_SIMD_AVX512_VNNI) strcat(buf, "AVX-512VNNI ");
     if (flags & BDNA_SIMD_AVX512F)  strcat(buf, "AVX-512F ");
     if (flags & BDNA_SIMD_AVX512VL) strcat(buf, "AVX-512VL ");
     if (flags & BDNA_SIMD_AVX512BW) strcat(buf, "AVX-512BW ");

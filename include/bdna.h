@@ -132,6 +132,7 @@ typedef enum {
     BDNA_SIMD_SVE2     = 1 << 11,
     BDNA_SIMD_RVV      = 1 << 12,
     BDNA_SIMD_AMX      = 1 << 13,
+    BDNA_SIMD_AVX512_VNNI = 1 << 14,
 } bdna_simd_flags_t;
 
 uint32_t bdna_detect_simd(void);
