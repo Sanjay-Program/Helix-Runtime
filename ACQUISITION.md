@@ -32,6 +32,6 @@ Executing quantized LLMs (`Q4_K_M` GGUF) efficiently on CPU-only laptops, edge d
 
 ### Contact
 For serious technical due diligence, licensing, or acquisition enquiries:  
-`business@example.com` *(placeholder — configure owner's verified business email)* · GitHub: [@Sanjay-Program](https://github.com/Sanjay-Program)
+`sanjaymurugadosscsbs02@gmail.com` · GitHub: [@Sanjay-Program](https://github.com/Sanjay-Program)
 
 See [docs/business/acquisition-overview.md](docs/business/acquisition-overview.md) and [docs/business/technical-due-diligence.md](docs/business/technical-due-diligence.md).

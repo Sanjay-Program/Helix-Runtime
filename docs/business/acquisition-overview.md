@@ -16,4 +16,4 @@ Helix Runtime is a single-author, clean-dependency C17 inference runtime (`https
 5. Migrate local Git remote away from embedded PAT and rotate token.
 
 ## Contact
-`business@example.com` *(placeholder — replace with owner's verified email)* · GitHub: [@Sanjay-Program](https://github.com/Sanjay-Program)
+`sanjaymurugadosscsbs02@gmail.com` · GitHub: [@Sanjay-Program](https://github.com/Sanjay-Program)

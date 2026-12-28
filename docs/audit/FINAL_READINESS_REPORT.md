@@ -42,7 +42,7 @@
 
 ## 3. Recommended Next Steps (Owner Actions)
 1. **Rotate GitHub PAT** embedded in local `.git/config` and switch to SSH or `gh auth setup-git`.
-2. **Replace `business@example.com`** placeholders in `README.md`, `ACQUISITION.md`, `docs/business/acquisition-overview.md`, and `docs/index.html` with a verified business email.
+2. **Public contact email updated** to `sanjaymurugadosscsbs02@gmail.com` across `README.md`, `ACQUISITION.md`, `docs/business/acquisition-overview.md`, and `docs/index.html`.
 3. **Execute written copyright confirmation** clarifying `BehaviorDNA` ↔ Sanjay Murugadoss ownership before any commercial licensing or acquisition.
 4. **Add GitHub repository topics** in GitHub Settings (`cpu-inference`, `llm-inference`, `gguf`, `quantization`, `c17`, `avx2`, `avx512`, `vnni`, `inference-engine`, `language-models`).
 5. **Authorize commit/push** if you want these readiness files published and the new CI/CodeQL/audit workflows executed on GitHub.

@@ -220,7 +220,7 @@ python3 tests/test_helix33_concurrency.py
 ## Commercial & Acquisition Enquiries
 
 For commercial licensing, custom CPU kernel development, technical due diligence, or acquisition discussions, see [ACQUISITION.md](ACQUISITION.md) and [docs/business/acquisition-overview.md](docs/business/acquisition-overview.md).  
-Public contact placeholder: `business@example.com` *(replace with owner's verified business address)* · GitHub: [@Sanjay-Program](https://github.com/Sanjay-Program).
+Contact: `sanjaymurugadosscsbs02@gmail.com` · GitHub: [@Sanjay-Program](https://github.com/Sanjay-Program).
 
 ## Citation
 
