@@ -1561,8 +1561,36 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
     /* Helix 4.5/5.0-MB2: Upload persistent quantized Q4_K/Q6_K/Q8_0 weights to Vulkan GPU.
      * Enforces memory-manager budget; on failure/OOM falls back cleanly to CPU p16. */
     if (m->gpu_mode != BDNA_GPU_OFF) {
+        /* Lazy hybrid check: if exec_planner routes every Qwen3 shape to CPU (e.g.
+         * Intel UHD GT2 vs AVX-512 VNNI p16), skip eager 372+ MiB GPU weight upload! */
+        int hybrid_wants_gpu = (m->gpu_mode == BDNA_GPU_VULKAN);
+        if (!hybrid_wants_gpu) {
+            uint32_t probe_m[2] = { 1u, (uint32_t)m->batch_size };
+            uint32_t probe_n[3] = { (uint32_t)cfg.q_dim, (uint32_t)cfg.intermediate_size, (uint32_t)cfg.vocab_size };
+            uint32_t probe_k[3] = { (uint32_t)cfg.hidden_size, (uint32_t)cfg.intermediate_size, (uint32_t)cfg.hidden_size };
+            helix_quant_id_t probe_q[2] = { HELIX_QT_Q4_K, HELIX_QT_Q6_K };
+            for (int mi = 0; mi < 2 && !hybrid_wants_gpu; mi++) {
+                for (int si = 0; si < 3 && !hybrid_wants_gpu; si++) {
+                    for (int qi = 0; qi < 2 && !hybrid_wants_gpu; qi++) {
+                        helix_plan_node_t pn = {
+                            .op = probe_m[mi] > 1 ? HELIX_OP_QMATMUL : HELIX_OP_GEMV,
+                            .weight_quant = probe_q[qi],
+                            .m = probe_m[mi], .n = probe_n[si], .k = probe_k[si],
+                            .weights_on_gpu = 1, .allow_gpu = 1,
+                        };
+                        helix_plan_decision_t pd;
+                        if (helix_plan_decide_op(&m->cost_prof, &pn, &pd) == HELIX_OK &&
+                            pd.chosen != HELIX_BK_CPU) {
+                            hybrid_wants_gpu = 1;
+                        }
+                    }
+                }
+            }
+        }
         char vk_err[256] = {0};
-        if (helix_bk_open(HELIX_BK_VULKAN, &m->vk_ctx, vk_err, sizeof(vk_err)) == HELIX_OK) {
+        if (!hybrid_wants_gpu) {
+            m->planner_cpu_choices++; /* skipped eager GPU upload cleanly */
+        } else if (helix_bk_open(HELIX_BK_VULKAN, &m->vk_ctx, vk_err, sizeof(vk_err)) == HELIX_OK) {
             helix_vk_perf_v2_t vinfo;
             helix_vk_perf_stats_v2(m->vk_ctx, &vinfo);
             m->cost_prof.gpu_available = 1;
