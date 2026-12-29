@@ -83,6 +83,31 @@ typedef struct {
 /* Built-in measured profile from Helix 4.5 Intel i3-1125G4 + UHD GT2 benchmarks. */
 helix_dev_cost_profile_t helix_plan_profile_measured_host_tgl(void);
 
+/* Analytical architecture prior profiles (NOT hardware-measured until calibrated on target GPU). */
+helix_dev_cost_profile_t helix_plan_profile_cuda_arch(int sm_major, int sm_minor,
+                                                      uint64_t free_vram_bytes);
+
+typedef struct {
+    helix_bk_id_t backend;
+    const char* attention_mode;
+    const char* kv_dtype;
+    uint32_t graph_batch_bucket;
+    int use_prefix_cache;
+    int use_gpu_fused_norm;
+    uint64_t est_weights_bytes;
+    uint64_t est_kv_bytes;
+    char explanation[256];
+} helix_workload_plan_t;
+
+/* Observable workload-level execution plan explaining backend, KV, attention, and batch choices. */
+helix_status_t helix_plan_workload_explain(const helix_dev_cost_profile_t* prof,
+                                           uint64_t model_weight_bytes,
+                                           uint64_t kv_bytes_fp16,
+                                           uint32_t ctx_len,
+                                           uint32_t batch_size,
+                                           int low_memory,
+                                           helix_workload_plan_t* out);
+
 /* Cost-based operator placement decision (replaces arbitrary work >= N thresholds). */
 helix_status_t helix_plan_decide_op(const helix_dev_cost_profile_t* prof,
                                     const helix_plan_node_t* node,

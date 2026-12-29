@@ -29,6 +29,114 @@ helix_dev_cost_profile_t helix_plan_profile_measured_host_tgl(void) {
     return p;
 }
 
+/* Analytical prior profiles for NVIDIA GPUs — explicitly labeled NOT hardware-measured.
+ * Calibrate with scripts/bench_nvidia_cuda.sh on real hardware before citing performance. */
+helix_dev_cost_profile_t helix_plan_profile_cuda_arch(int sm_major, int sm_minor,
+                                                      uint64_t free_vram_bytes) {
+    helix_dev_cost_profile_t p;
+    memset(&p, 0, sizeof(p));
+    p.gpu_available   = 1;
+    p.gpu_is_discrete = 1;
+    p.cpu_f32_gflops  = 80.0;
+    p.cpu_q4k_gops    = 40.0;
+    p.cpu_q6k_gops    = 30.0;
+    p.gpu_free_bytes  = free_vram_bytes;
+    p.gpu_backend_id  = HELIX_BK_CUDA;
+    if (sm_major >= 10) {
+        p.profile_name = "cuda_blackwell_analytical_prior_not_measured";
+        p.gpu_f32_gflops = 80000.0; p.gpu_q4k_gops = 45000.0; p.gpu_q6k_gops = 32000.0;
+        p.gpu_launch_overhead_us = 3.5; p.xfer_bw_gbps = 55.0;
+    } else if (sm_major == 9) {
+        p.profile_name = "cuda_hopper_analytical_prior_not_measured";
+        p.gpu_f32_gflops = 60000.0; p.gpu_q4k_gops = 32000.0; p.gpu_q6k_gops = 24000.0;
+        p.gpu_launch_overhead_us = 4.0; p.xfer_bw_gbps = 50.0;
+    } else if (sm_major == 8 && sm_minor >= 9) {
+        p.profile_name = "cuda_ada_analytical_prior_not_measured";
+        p.gpu_f32_gflops = 40000.0; p.gpu_q4k_gops = 16000.0; p.gpu_q6k_gops = 12000.0;
+        p.gpu_launch_overhead_us = 5.0; p.xfer_bw_gbps = 25.0;
+    } else {
+        p.profile_name = "cuda_ampere_analytical_prior_not_measured";
+        p.gpu_f32_gflops = 20000.0; p.gpu_q4k_gops = 9000.0; p.gpu_q6k_gops = 6500.0;
+        p.gpu_launch_overhead_us = 6.0; p.xfer_bw_gbps = 25.0;
+    }
+    return p;
+}
+
+static uint32_t plan_bucket_batch(uint32_t b) {
+    static const uint32_t k_b[] = { 1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128 };
+    for (size_t i = 0; i < sizeof(k_b) / sizeof(k_b[0]); i++) {
+        if (b <= k_b[i]) return k_b[i];
+    }
+    return ((b + 63u) / 64u) * 64u;
+}
+
+helix_status_t helix_plan_workload_explain(const helix_dev_cost_profile_t* prof,
+                                           uint64_t model_weight_bytes,
+                                           uint64_t kv_bytes_fp16,
+                                           uint32_t ctx_len,
+                                           uint32_t batch_size,
+                                           int low_memory,
+                                           helix_workload_plan_t* out) {
+    if (!prof || !out) return HELIX_ERR_INVALID;
+    memset(out, 0, sizeof(*out));
+    if (batch_size == 0) batch_size = 1;
+    out->est_weights_bytes = model_weight_bytes;
+    out->est_kv_bytes = kv_bytes_fp16;
+    out->graph_batch_bucket = plan_bucket_batch(batch_size);
+    out->use_prefix_cache = (ctx_len >= 512 && !low_memory) ? 1 : 0;
+
+    uint64_t total_need = model_weight_bytes + kv_bytes_fp16 + (128ULL * 1024ULL * 1024ULL);
+    if (!prof->gpu_available || low_memory || total_need > prof->gpu_free_bytes) {
+        out->backend = HELIX_BK_CPU;
+        out->attention_mode = (ctx_len >= 512) ? "online_tiled_cpu" : "standard_cpu";
+        out->kv_dtype = low_memory ? "f16" : "f16";
+        out->use_gpu_fused_norm = 0;
+        snprintf(out->explanation, sizeof(out->explanation),
+                 "CPU selected (%s): gpu_avail=%d low_mem=%d need=%lluMiB free_gpu=%lluMiB",
+                 prof->profile_name ? prof->profile_name : "default",
+                 prof->gpu_available, low_memory,
+                 (unsigned long long)(total_need / (1024ULL * 1024ULL)),
+                 (unsigned long long)(prof->gpu_free_bytes / (1024ULL * 1024ULL)));
+        return HELIX_OK;
+    }
+
+    if (prof->gpu_is_discrete && prof->gpu_backend_id == HELIX_BK_CUDA) {
+        out->backend = HELIX_BK_CUDA;
+        out->attention_mode = (batch_size > 1 || ctx_len >= 1024) ? "paged_gqa_f16_cuda" : "online_gqa_cuda";
+        out->kv_dtype = (ctx_len >= 4096) ? "fp8_or_f16" : "f16";
+        out->use_gpu_fused_norm = 1;
+        snprintf(out->explanation, sizeof(out->explanation),
+                 "CUDA discrete GPU selected (%s): bucket=%u ctx=%u prefix=%d (calibrate on real GPU)",
+                 prof->profile_name ? prof->profile_name : "cuda",
+                 out->graph_batch_bucket, ctx_len, out->use_prefix_cache);
+        return HELIX_OK;
+    }
+
+    /* Integrated GPU (e.g. Intel UHD GT2): use measured throughput comparison! */
+    if (!prof->gpu_is_discrete && prof->cpu_q4k_gops > prof->gpu_q4k_gops) {
+        out->backend = HELIX_BK_CPU;
+        out->attention_mode = (ctx_len >= 512) ? "online_tiled_cpu" : "standard_cpu";
+        out->kv_dtype = "f16";
+        out->use_gpu_fused_norm = 0;
+        snprintf(out->explanation, sizeof(out->explanation),
+                 "CPU selected over iGPU (%s): measured cpu_q4k=%.1f > gpu_q4k=%.1f GOPS; pass --backend vulkan to force GPU",
+                 prof->profile_name ? prof->profile_name : "igpu",
+                 prof->cpu_q4k_gops, prof->gpu_q4k_gops);
+        return HELIX_OK;
+    }
+
+    out->backend = prof->gpu_backend_id;
+    out->attention_mode = "hybrid_cpu_attn_vk_ffn";
+    out->kv_dtype = "f16";
+    out->use_gpu_fused_norm = (batch_size >= 4) ? 1 : 0;
+    snprintf(out->explanation, sizeof(out->explanation),
+             "GPU backend %s selected (%s): batch=%u fused_norm=%d",
+             helix_bk_name(prof->gpu_backend_id),
+             prof->profile_name ? prof->profile_name : "gpu",
+             batch_size, out->use_gpu_fused_norm);
+    return HELIX_OK;
+}
+
 helix_status_t helix_plan_decide_op(const helix_dev_cost_profile_t* prof,
                                     const helix_plan_node_t* node,
                                     helix_plan_decision_t* out) {

@@ -126,6 +126,8 @@ set(BDNA_CORE_SRC
     src/backend/cuda/cuda_backend.c
     src/backend/rocm/rocm_backend.c
     src/backend/intel/intel_backend.c
+    src/backend/metal/metal_backend.c
+    src/telemetry/energy.c
     src/arch/arch_registry.c
     src/quant/quant_registry.c
     src/backend/mem_manager.c
@@ -310,6 +312,10 @@ if(BDNA_BUILD_TESTS)
     target_link_libraries(test_dist_multiproc PRIVATE bdna_static m pthread)
     add_test(NAME dist_multiproc COMMAND test_dist_multiproc)
 
+    add_executable(test_helix60_core tests/test_helix60_core.c)
+    target_link_libraries(test_helix60_core PRIVATE bdna_static m pthread ${CMAKE_DL_LIBS})
+    add_test(NAME helix60_core COMMAND test_helix60_core)
+
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME python_api
@@ -458,6 +464,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             test_st_e2e
             test_moe_e2e
             test_dist_multiproc
+            test_helix60_core
             test_unification
             test_benchmark
             test_universal)
