@@ -1,0 +1,22 @@
+[Unit]
+Description=Helix Runtime CPU Inference Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=helix
+Group=helix
+EnvironmentFile=/etc/helix/helix-server.env
+ExecStart=/usr/local/bin/helix-server --model ${HELIX_MODEL_PATH} --host 127.0.0.1 --port 8080 --threads ${HELIX_THREADS} --ctx-size ${HELIX_CTX_SIZE}
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

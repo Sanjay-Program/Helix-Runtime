@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helix-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: helix-server
+  template:
+    metadata:
+      labels:
+        app: helix-server
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: helix-server
+          image: helix-server:4.0.0-alpha.1
+          args: ["--host", "0.0.0.0", "--port", "8080", "--model", "/models/model.gguf", "--threads", "4"]
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: helix-config
+            - secretRef:
+                name: helix-secrets
+          resources:
+            requests:
+              cpu: "2"
+              memory: "1Gi"
+            limits:
+              cpu: "4"
+              memory: "2Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: helix-models-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: helix-server
+spec:
+  selector:
+    app: helix-server
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: helix-config
+data:
+  HELIX_THREADS: "4"
+  HELIX_CTX_SIZE: "2048"

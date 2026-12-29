@@ -1,0 +1,21 @@
+services:
+  helix-server:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # On SELinux-enforcing hosts (Fedora/RHEL), append ",z" to the bind mount (:ro,z)
+      - ../../models/qwen3-0.6b/model.gguf:/models/model.gguf:ro,z
+    environment:
+      - HELIX_API_KEYS=${HELIX_API_KEYS:?Set HELIX_API_KEYS in environment}
+      - HELIX_ADMIN_KEYS=${HELIX_ADMIN_KEYS:-}
+      - HELIX_METRICS_KEYS=${HELIX_METRICS_KEYS:-}
+      - HELIX_CORS_ORIGIN=${HELIX_CORS_ORIGIN:-}
+    mem_limit: 2g
+    cpus: 4.0
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
