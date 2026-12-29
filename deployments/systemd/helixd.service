@@ -1,0 +1,14 @@
+[Unit]
+Description=Helix Runtime Local LLM Daemon (User Service)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%BIN_DIR%/helix-server --daemon --host 127.0.0.1 --port 11434 --threads 4 --ctx-size 2048 --keep-alive 300
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
