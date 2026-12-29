@@ -185,6 +185,20 @@ helix_status_t helix_vk_ffn_swiglu_chain(helix_bk_ctx_t* ctx,
                                          uint32_t down_type, helix_bk_buf_t* w_down,
                                          float* out);
 
+/* Helix 5.2 Phase 9: Fused RMSNorm + {Q,K,V} chain and RMSNorm + SwiGLU FFN chain
+ * (all intermediate tensors stay strictly GPU-resident inside ONE submit + ONE fence!). */
+helix_status_t helix_vk_rmsnorm_qkv_chain(helix_bk_ctx_t* ctx,
+                                          const float* x, helix_bk_buf_t* w_norm, float eps,
+                                          uint32_t hidden, uint32_t n_tok,
+                                          const helix_vk_qop_t* qkv_ops, uint32_t n_ops);
+helix_status_t helix_vk_rmsnorm_ffn_chain(helix_bk_ctx_t* ctx,
+                                          const float* x, helix_bk_buf_t* w_norm, float eps,
+                                          uint32_t hidden, uint32_t inter, uint32_t n_tok,
+                                          uint32_t gate_type, helix_bk_buf_t* w_gate,
+                                          uint32_t up_type,   helix_bk_buf_t* w_up,
+                                          uint32_t down_type, helix_bk_buf_t* w_down,
+                                          float* out);
+
 #ifdef __cplusplus
 }
 #endif

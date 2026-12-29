@@ -47,6 +47,8 @@ typedef struct {
     helix_bk_buf_t* vk_gate;
     helix_bk_buf_t* vk_up;
     helix_bk_buf_t* vk_down;
+    helix_bk_buf_t* vk_attn_norm;
+    helix_bk_buf_t* vk_ffn_norm;
 } qwen3_layer_t;
 
 typedef void (*pool_fn_t)(void* ctx, int wid, size_t i0, size_t i1);
@@ -1640,6 +1642,16 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
                             }
                         }
                     }
+                    if (ok_vk && ly->attn_norm) {
+                        uint64_t nb = ((uint64_t)ly->attn_norm->byte_size + 3ULL) & ~3ULL;
+                        if (m->mem_mgr && helix_mem_reserve(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, nb) == HELIX_OK)
+                            (void)helix_vk_upload_persist(m->vk_ctx, ly->attn_norm->data, (size_t)ly->attn_norm->byte_size, &ly->vk_attn_norm);
+                    }
+                    if (ok_vk && ly->ffn_norm) {
+                        uint64_t nb = ((uint64_t)ly->ffn_norm->byte_size + 3ULL) & ~3ULL;
+                        if (m->mem_mgr && helix_mem_reserve(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, nb) == HELIX_OK)
+                            (void)helix_vk_upload_persist(m->vk_ctx, ly->ffn_norm->data, (size_t)ly->ffn_norm->byte_size, &ly->vk_ffn_norm);
+                    }
                 }
                 if (ok_vk && helix_vk_quant_supported(m->output_weight->type)) {
                     uint64_t pad_b = ((uint64_t)m->output_weight->byte_size + 3ULL) & ~3ULL;
@@ -1663,6 +1675,8 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
                     helix_bk_free(m->vk_ctx, m->layers[l].vk_gate); m->layers[l].vk_gate = NULL;
                     helix_bk_free(m->vk_ctx, m->layers[l].vk_up); m->layers[l].vk_up = NULL;
                     helix_bk_free(m->vk_ctx, m->layers[l].vk_down); m->layers[l].vk_down = NULL;
+                    helix_bk_free(m->vk_ctx, m->layers[l].vk_attn_norm); m->layers[l].vk_attn_norm = NULL;
+                    helix_bk_free(m->vk_ctx, m->layers[l].vk_ffn_norm); m->layers[l].vk_ffn_norm = NULL;
                 }
                 helix_bk_free(m->vk_ctx, m->vk_output); m->vk_output = NULL;
                 helix_bk_close(m->vk_ctx); m->vk_ctx = NULL;
@@ -1703,6 +1717,8 @@ void bdna_qwen3_destroy(bdna_qwen3_model_t* m) {
                 helix_bk_free(m->vk_ctx, m->layers[l].vk_gate);
                 helix_bk_free(m->vk_ctx, m->layers[l].vk_up);
                 helix_bk_free(m->vk_ctx, m->layers[l].vk_down);
+                helix_bk_free(m->vk_ctx, m->layers[l].vk_attn_norm);
+                helix_bk_free(m->vk_ctx, m->layers[l].vk_ffn_norm);
             }
         }
         helix_bk_free(m->vk_ctx, m->vk_output);
@@ -1837,20 +1853,32 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
     for (int l = 0; l < c->n_layers; l++) {
         const qwen3_layer_t* ly = &m->layers[l];
         double tp0 = m->prof_on ? prof_now_ms() : 0.0;
-        rmsnorm(m->xb, m->x, (const float*)ly->attn_norm->data, c->hidden_size, c->rms_norm_eps);
-        const bdna_ggml_q8_k_t* xq_h = NULL;
-        if (can_q8_h && m->kernel_mode >= BDNA_QKERNEL_AVX2_I8) {
-            bdna_ggml_quantize_row_q8_k(m->xb, m->q8k_hidden, (size_t)c->hidden_size);
-            xq_h = m->q8k_hidden;
-        }
-        if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
-        qgroup_item_t qkv_grp[3] = {
-            { ly->attn_q, ly->attn_q_p16, ly->vk_q, m->q },
-            { ly->attn_k, ly->attn_k_p16, ly->vk_k, m->k },
-            { ly->attn_v, ly->attn_v_p16, ly->vk_v, m->v },
+        helix_vk_qop_t qkv_vk[3] = {
+            { ly->attn_q->type, ly->vk_q, m->q, (uint32_t)ly->attn_q->dims[1], (uint32_t)ly->attn_q->dims[0], 1u },
+            { ly->attn_k->type, ly->vk_k, m->k, (uint32_t)ly->attn_k->dims[1], (uint32_t)ly->attn_k->dims[0], 1u },
+            { ly->attn_v->type, ly->vk_v, m->v, (uint32_t)ly->attn_v->dims[1], (uint32_t)ly->attn_v->dims[0], 1u },
         };
-        project_group_vk(m, qkv_grp, 3, m->xb, xq_h, 1);
-        if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_qkv += tp1 - tp0; tp0 = tp1; }
+        if (m->vk_ctx && m->gpu_mode == BDNA_GPU_VULKAN &&
+            ly->vk_attn_norm && ly->vk_q && ly->vk_k && ly->vk_v &&
+            helix_vk_rmsnorm_qkv_chain(m->vk_ctx, m->x, ly->vk_attn_norm, c->rms_norm_eps,
+                                       (uint32_t)c->hidden_size, 1u, qkv_vk, 3u) == HELIX_OK) {
+            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_qkv += tp1 - tp0; tp0 = tp1; }
+        } else {
+            rmsnorm(m->xb, m->x, (const float*)ly->attn_norm->data, c->hidden_size, c->rms_norm_eps);
+            const bdna_ggml_q8_k_t* xq_h = NULL;
+            if (can_q8_h && m->kernel_mode >= BDNA_QKERNEL_AVX2_I8) {
+                bdna_ggml_quantize_row_q8_k(m->xb, m->q8k_hidden, (size_t)c->hidden_size);
+                xq_h = m->q8k_hidden;
+            }
+            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
+            qgroup_item_t qkv_grp[3] = {
+                { ly->attn_q, ly->attn_q_p16, ly->vk_q, m->q },
+                { ly->attn_k, ly->attn_k_p16, ly->vk_k, m->k },
+                { ly->attn_v, ly->attn_v_p16, ly->vk_v, m->v },
+            };
+            project_group_vk(m, qkv_grp, 3, m->xb, xq_h, 1);
+            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_qkv += tp1 - tp0; tp0 = tp1; }
+        }
 
         if (c->has_qk_norm && ly->attn_q_norm && ly->attn_k_norm) {
             for (int h = 0; h < c->n_heads; h++)
@@ -1874,40 +1902,52 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
         for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_o += tp1 - tp0; tp0 = tp1; }
 
-        rmsnorm(m->xb, m->x, (const float*)ly->ffn_norm->data, c->hidden_size, c->rms_norm_eps);
-        xq_h = NULL;
-        if (can_q8_h && m->kernel_mode >= BDNA_QKERNEL_AVX2_I8) {
-            bdna_ggml_quantize_row_q8_k(m->xb, m->q8k_hidden, (size_t)c->hidden_size);
-            xq_h = m->q8k_hidden;
-        }
-        if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
         if (m->vk_ctx && m->gpu_mode == BDNA_GPU_VULKAN &&
-            ly->vk_gate && ly->vk_up && ly->vk_down &&
-            helix_vk_ffn_swiglu_chain(m->vk_ctx, m->xb, (uint32_t)c->hidden_size, (uint32_t)c->intermediate_size, 1u,
-                                      ly->ffn_gate->type, ly->vk_gate,
-                                      ly->ffn_up->type,   ly->vk_up,
-                                      ly->ffn_down->type, ly->vk_down,
-                                      m->xb) == HELIX_OK) {
+            ly->vk_ffn_norm && ly->vk_gate && ly->vk_up && ly->vk_down &&
+            helix_vk_rmsnorm_ffn_chain(m->vk_ctx, m->x, ly->vk_ffn_norm, c->rms_norm_eps,
+                                       (uint32_t)c->hidden_size, (uint32_t)c->intermediate_size, 1u,
+                                       ly->ffn_gate->type, ly->vk_gate,
+                                       ly->ffn_up->type,   ly->vk_up,
+                                       ly->ffn_down->type, ly->vk_down,
+                                       m->xb) == HELIX_OK) {
             for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
             if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
         } else {
-            qgroup_item_t gu_grp[2] = {
-                { ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->hb },
-                { ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->hb2 },
-            };
-            project_group_vk(m, gu_grp, 2, m->xb, xq_h, 1);
-            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
-            silu_mul_row(m->hb, m->hb2, c->intermediate_size);
-
-            const bdna_ggml_q8_k_t* xq_f = NULL;
-            if (can_q8_f && m->kernel_mode >= BDNA_QKERNEL_AVX2_I8) {
-                bdna_ggml_quantize_row_q8_k(m->hb, m->q8k_ffn, (size_t)c->intermediate_size);
-                xq_f = m->q8k_ffn;
+            rmsnorm(m->xb, m->x, (const float*)ly->ffn_norm->data, c->hidden_size, c->rms_norm_eps);
+            const bdna_ggml_q8_k_t* xq_h = NULL;
+            if (can_q8_h && m->kernel_mode >= BDNA_QKERNEL_AVX2_I8) {
+                bdna_ggml_quantize_row_q8_k(m->xb, m->q8k_hidden, (size_t)c->hidden_size);
+                xq_h = m->q8k_hidden;
             }
-            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_silu += tp1 - tp0; tp0 = tp1; }
-            project_one_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->hb, xq_f, m->xb);
-            for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
-            if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
+            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
+            if (m->vk_ctx && m->gpu_mode == BDNA_GPU_VULKAN &&
+                ly->vk_gate && ly->vk_up && ly->vk_down &&
+                helix_vk_ffn_swiglu_chain(m->vk_ctx, m->xb, (uint32_t)c->hidden_size, (uint32_t)c->intermediate_size, 1u,
+                                          ly->ffn_gate->type, ly->vk_gate,
+                                          ly->ffn_up->type,   ly->vk_up,
+                                          ly->ffn_down->type, ly->vk_down,
+                                          m->xb) == HELIX_OK) {
+                for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
+                if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
+            } else {
+                qgroup_item_t gu_grp[2] = {
+                    { ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->hb },
+                    { ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->hb2 },
+                };
+                project_group_vk(m, gu_grp, 2, m->xb, xq_h, 1);
+                if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
+                silu_mul_row(m->hb, m->hb2, c->intermediate_size);
+
+                const bdna_ggml_q8_k_t* xq_f = NULL;
+                if (can_q8_f && m->kernel_mode >= BDNA_QKERNEL_AVX2_I8) {
+                    bdna_ggml_quantize_row_q8_k(m->hb, m->q8k_ffn, (size_t)c->intermediate_size);
+                    xq_f = m->q8k_ffn;
+                }
+                if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_silu += tp1 - tp0; tp0 = tp1; }
+                project_one_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->hb, xq_f, m->xb);
+                for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
+                if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
+            }
         }
     }
 

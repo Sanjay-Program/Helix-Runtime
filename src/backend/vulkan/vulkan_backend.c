@@ -234,6 +234,7 @@ typedef struct {
     size_t x_cap, y_cap;
     VkDescriptorSet q_ds[HELIX_VK_MAX_BATCH_OPS];
     VkDescriptorSet silu_ds;
+    VkDescriptorSet norm_ds;
     VkCommandBuffer q_cb;
     VkFence q_fence;
 
@@ -607,6 +608,8 @@ helix_status_t helix_vk_ctx_open(helix_bk_ctx_t** out, char* err, size_t err_cap
         v->alloc_ds(v->dev, &dsai, v->q_ds);
         VkDescriptorSetAllocateInfo sdsai = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, v->dpool, 1, &v->dsl_silu };
         v->alloc_ds(v->dev, &sdsai, &v->silu_ds);
+        VkDescriptorSetAllocateInfo ndsai = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, v->dpool, 1, &v->dsl_q };
+        v->alloc_ds(v->dev, &ndsai, &v->norm_ds);
         VkCommandBufferAllocateInfo cbai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, v->cpool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1 };
         v->alloc_cb(v->dev, &cbai, &v->q_cb);
         VkFenceCreateInfo fci = { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, NULL, 0 };
@@ -1300,6 +1303,257 @@ helix_status_t helix_vk_ffn_swiglu_chain(helix_bk_ctx_t* ctx,
     double t3 = vk_now_ms();
 
     v->q_ops += 4; /* gate + up + silu_mul + down */
+    v->q_submits += 1;
+    v->q_fences += 1;
+    v->q_upload_bytes += x_bytes;
+    v->q_download_bytes += x_bytes;
+    v->q_xfer_ms += (t1 - t0) + (t3 - t2);
+    v->q_dispatch_ms += (t2 - t1);
+    return HELIX_OK;
+}
+
+helix_status_t helix_vk_rmsnorm_qkv_chain(helix_bk_ctx_t* ctx,
+                                          const float* x, helix_bk_buf_t* w_norm, float eps,
+                                          uint32_t hidden, uint32_t n_tok,
+                                          const helix_vk_qop_t* qkv_ops, uint32_t n_ops) {
+    if (!ctx || !x || !w_norm || !qkv_ops || n_ops == 0 || n_ops > HELIX_VK_MAX_BATCH_OPS || !hidden || !n_tok)
+        return HELIX_ERR_INVALID;
+    vk_state_t* v = ((struct helix_bk_ctx_vk*)ctx)->vk;
+    if (!v || v->dev_lost || !v->pipe_rmsnorm || !v->norm_ds || !v->q_cb || !v->q_fence || !v->cmd_barrier)
+        return HELIX_ERR_IO;
+
+    size_t x_bytes = (size_t)n_tok * hidden * sizeof(float);
+    size_t norm_off = 0;
+    size_t cur_off = (norm_off + x_bytes + 255u) & ~(size_t)255u;
+    size_t y_off[HELIX_VK_MAX_BATCH_OPS], y_sz[HELIX_VK_MAX_BATCH_OPS];
+    VkPipeline pipes[HELIX_VK_MAX_BATCH_OPS];
+    for (uint32_t i = 0; i < n_ops; i++) {
+        pipes[i] = qpipe_for_type(v, qkv_ops[i].ggml_type);
+        if (!pipes[i] || !qkv_ops[i].w_buf || !qkv_ops[i].y) return HELIX_ERR_UNSUPPORTED;
+        size_t sz = (size_t)qkv_ops[i].n_tok * qkv_ops[i].rows * sizeof(float);
+        y_off[i] = cur_off; y_sz[i] = sz;
+        cur_off = (cur_off + sz + 255u) & ~(size_t)255u;
+    }
+    if (x_bytes > v->x_cap || cur_off > v->y_cap) {
+        size_t nx = x_bytes > v->x_cap ? x_bytes : v->x_cap;
+        size_t ny = cur_off > v->y_cap ? cur_off : v->y_cap;
+        helix_status_t ast = helix_vk_alloc_scratch(ctx, nx, ny);
+        if (ast != HELIX_OK) return ast;
+        v->q_alloc_count++;
+    }
+
+    double t0 = vk_now_ms();
+    memcpy(v->x_map, x, x_bytes);
+    double t1 = vk_now_ms();
+
+    struct helix_bk_buf_vk* wn = (struct helix_bk_buf_vk*)w_norm;
+    VkDescriptorBufferInfo bi[3 + HELIX_VK_MAX_BATCH_OPS * 3];
+    VkWriteDescriptorSet wds[3 + HELIX_VK_MAX_BATCH_OPS * 3];
+    bi[0] = (VkDescriptorBufferInfo){ v->x_buf, 0, x_bytes };
+    bi[1] = (VkDescriptorBufferInfo){ wn->buf, 0, wn->bytes };
+    bi[2] = (VkDescriptorBufferInfo){ v->y_buf, norm_off, x_bytes };
+    for (uint32_t b = 0; b < 3; b++) {
+        wds[b] = (VkWriteDescriptorSet){
+            VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->norm_ds, b, 0, 1,
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[b], NULL
+        };
+    }
+    for (uint32_t i = 0; i < n_ops; i++) {
+        struct helix_bk_buf_vk* wb = (struct helix_bk_buf_vk*)qkv_ops[i].w_buf;
+        uint32_t base = 3u + i * 3u;
+        bi[base + 0] = (VkDescriptorBufferInfo){ wb->buf, 0, wb->bytes };
+        bi[base + 1] = (VkDescriptorBufferInfo){ v->y_buf, norm_off, x_bytes };
+        bi[base + 2] = (VkDescriptorBufferInfo){ v->y_buf, y_off[i], y_sz[i] };
+        for (uint32_t b = 0; b < 3; b++) {
+            wds[base + b] = (VkWriteDescriptorSet){
+                VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[i], b, 0, 1,
+                VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[base + b], NULL
+            };
+        }
+    }
+    v->update_ds(v->dev, 3u + n_ops * 3u, wds, 0, NULL);
+
+    uint32_t pc_rn[3]; pc_rn[0] = n_tok; pc_rn[1] = hidden; memcpy(&pc_rn[2], &eps, 4);
+    VkMemoryBarrier mb = {
+        VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL,
+        VK_ACCESS_SHADER_WRITE_BIT,
+        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+    };
+
+    v->reset_fences(v->dev, 1, &v->q_fence);
+    v->reset_cb(v->q_cb, 0);
+    VkCommandBufferBeginInfo cbbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_ONE_TIME_SUBMIT, NULL };
+    v->begin_cb(v->q_cb, &cbbi);
+
+    v->cmd_bind_pipe(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pipe_rmsnorm);
+    v->cmd_bind_ds(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pl_q, 0, 1, &v->norm_ds, 0, NULL);
+    v->cmd_push(v->q_cb, v->pl_q, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc_rn), pc_rn);
+    v->cmd_dispatch(v->q_cb, n_tok, 1u, 1u);
+
+    v->cmd_barrier(v->q_cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+
+    for (uint32_t i = 0; i < n_ops; i++) {
+        uint32_t pc[3] = { qkv_ops[i].rows, qkv_ops[i].cols, qkv_ops[i].n_tok };
+        uint32_t gx = (qkv_ops[i].ggml_type == 12u || qkv_ops[i].ggml_type == 14u)
+                          ? qkv_ops[i].rows : ((qkv_ops[i].rows + 63u) / 64u);
+        v->cmd_bind_pipe(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipes[i]);
+        v->cmd_bind_ds(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pl_q, 0, 1, &v->q_ds[i], 0, NULL);
+        v->cmd_push(v->q_cb, v->pl_q, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
+        v->cmd_dispatch(v->q_cb, gx, qkv_ops[i].n_tok, 1u);
+    }
+    v->end_cb(v->q_cb);
+
+    VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, 1, &v->q_cb, 0, NULL };
+    VkResult sr = v->q_submit(v->queue, 1, &si, v->q_fence);
+    VkResult wr = (sr == VK_SUCCESS) ? v->wait_fences(v->dev, 1, &v->q_fence, 1, 30000000000ULL) : sr;
+    double t2 = vk_now_ms();
+    if (sr != VK_SUCCESS || wr != VK_SUCCESS) {
+        if (sr == VK_ERROR_DEVICE_LOST || wr == VK_ERROR_DEVICE_LOST) v->dev_lost = 1;
+        return HELIX_ERR_IO;
+    }
+
+    size_t dl = 0;
+    for (uint32_t i = 0; i < n_ops; i++) {
+        memcpy(qkv_ops[i].y, (const uint8_t*)v->y_map + y_off[i], y_sz[i]);
+        dl += y_sz[i];
+    }
+    double t3 = vk_now_ms();
+    v->q_ops += 1u + n_ops;
+    v->q_submits += 1;
+    v->q_fences += 1;
+    v->q_upload_bytes += x_bytes;
+    v->q_download_bytes += dl;
+    v->q_xfer_ms += (t1 - t0) + (t3 - t2);
+    v->q_dispatch_ms += (t2 - t1);
+    return HELIX_OK;
+}
+
+helix_status_t helix_vk_rmsnorm_ffn_chain(helix_bk_ctx_t* ctx,
+                                          const float* x, helix_bk_buf_t* w_norm, float eps,
+                                          uint32_t hidden, uint32_t inter, uint32_t n_tok,
+                                          uint32_t gate_type, helix_bk_buf_t* w_gate,
+                                          uint32_t up_type,   helix_bk_buf_t* w_up,
+                                          uint32_t down_type, helix_bk_buf_t* w_down,
+                                          float* out) {
+    if (!ctx || !x || !w_norm || !out || !w_gate || !w_up || !w_down || !hidden || !inter || !n_tok)
+        return HELIX_ERR_INVALID;
+    vk_state_t* v = ((struct helix_bk_ctx_vk*)ctx)->vk;
+    if (!v || v->dev_lost || !v->pipe_rmsnorm || !v->norm_ds || !v->pipe_silu || !v->silu_ds || !v->cmd_barrier)
+        return HELIX_ERR_IO;
+    VkPipeline pg = qpipe_for_type(v, gate_type);
+    VkPipeline pu = qpipe_for_type(v, up_type);
+    VkPipeline pd = qpipe_for_type(v, down_type);
+    if (!pg || !pu || !pd) return HELIX_ERR_UNSUPPORTED;
+
+    size_t x_bytes = (size_t)n_tok * hidden * sizeof(float);
+    size_t h_bytes = (size_t)n_tok * inter * sizeof(float);
+    size_t norm_off = 0;
+    size_t gate_off = (norm_off + x_bytes + 255u) & ~(size_t)255u;
+    size_t up_off   = (gate_off + h_bytes + 255u) & ~(size_t)255u;
+    size_t down_off = (up_off + h_bytes + 255u) & ~(size_t)255u;
+    size_t total_y  = down_off + x_bytes;
+    if (x_bytes > v->x_cap || total_y > v->y_cap) {
+        size_t nx = x_bytes > v->x_cap ? x_bytes : v->x_cap;
+        size_t ny = total_y > v->y_cap ? total_y : v->y_cap;
+        helix_status_t ast = helix_vk_alloc_scratch(ctx, nx, ny);
+        if (ast != HELIX_OK) return ast;
+        v->q_alloc_count++;
+    }
+
+    double t0 = vk_now_ms();
+    memcpy(v->x_map, x, x_bytes);
+    double t1 = vk_now_ms();
+
+    struct helix_bk_buf_vk* wn = (struct helix_bk_buf_vk*)w_norm;
+    struct helix_bk_buf_vk* wg = (struct helix_bk_buf_vk*)w_gate;
+    struct helix_bk_buf_vk* wu = (struct helix_bk_buf_vk*)w_up;
+    struct helix_bk_buf_vk* wd = (struct helix_bk_buf_vk*)w_down;
+    VkDescriptorBufferInfo bi[14] = {
+        { v->x_buf, 0, x_bytes }, { wn->buf, 0, wn->bytes }, { v->y_buf, norm_off, x_bytes },
+        { wg->buf, 0, wg->bytes }, { v->y_buf, norm_off, x_bytes }, { v->y_buf, gate_off, h_bytes },
+        { wu->buf, 0, wu->bytes }, { v->y_buf, norm_off, x_bytes }, { v->y_buf, up_off,   h_bytes },
+        { wd->buf, 0, wd->bytes }, { v->y_buf, gate_off, h_bytes }, { v->y_buf, down_off, x_bytes },
+        { v->y_buf, gate_off, h_bytes }, { v->y_buf, up_off, h_bytes },
+    };
+    VkWriteDescriptorSet wds[14] = {
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->norm_ds, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[0], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->norm_ds, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[1], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->norm_ds, 2, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[2], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[0], 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[3], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[0], 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[4], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[0], 2, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[5], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[1], 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[6], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[1], 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[7], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[1], 2, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[8], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[2], 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[9], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[2], 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[10], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[2], 2, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[11], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->silu_ds, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[12], NULL },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->silu_ds, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[13], NULL },
+    };
+    v->update_ds(v->dev, 14, wds, 0, NULL);
+
+    uint32_t pc_rn[3]; pc_rn[0] = n_tok; pc_rn[1] = hidden; memcpy(&pc_rn[2], &eps, 4);
+    uint32_t pc_gu[3] = { inter, hidden, n_tok };
+    uint32_t pc_dn[3] = { hidden, inter, n_tok };
+    uint32_t pc_si[1] = { n_tok * inter };
+    uint32_t gx_g = (gate_type == 12u || gate_type == 14u) ? inter : ((inter + 63u) / 64u);
+    uint32_t gx_u = (up_type == 12u || up_type == 14u) ? inter : ((inter + 63u) / 64u);
+    uint32_t gx_d = (down_type == 12u || down_type == 14u) ? hidden : ((hidden + 63u) / 64u);
+    VkMemoryBarrier mb = {
+        VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL,
+        VK_ACCESS_SHADER_WRITE_BIT,
+        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+    };
+
+    v->reset_fences(v->dev, 1, &v->q_fence);
+    v->reset_cb(v->q_cb, 0);
+    VkCommandBufferBeginInfo cbbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_ONE_TIME_SUBMIT, NULL };
+    v->begin_cb(v->q_cb, &cbbi);
+
+    v->cmd_bind_pipe(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pipe_rmsnorm);
+    v->cmd_bind_ds(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pl_q, 0, 1, &v->norm_ds, 0, NULL);
+    v->cmd_push(v->q_cb, v->pl_q, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc_rn), pc_rn);
+    v->cmd_dispatch(v->q_cb, n_tok, 1u, 1u);
+    v->cmd_barrier(v->q_cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+
+    v->cmd_bind_pipe(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, pg);
+    v->cmd_bind_ds(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pl_q, 0, 1, &v->q_ds[0], 0, NULL);
+    v->cmd_push(v->q_cb, v->pl_q, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc_gu), pc_gu);
+    v->cmd_dispatch(v->q_cb, gx_g, n_tok, 1u);
+
+    v->cmd_bind_pipe(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, pu);
+    v->cmd_bind_ds(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pl_q, 0, 1, &v->q_ds[1], 0, NULL);
+    v->cmd_push(v->q_cb, v->pl_q, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc_gu), pc_gu);
+    v->cmd_dispatch(v->q_cb, gx_u, n_tok, 1u);
+    v->cmd_barrier(v->q_cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+
+    v->cmd_bind_pipe(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pipe_silu);
+    v->cmd_bind_ds(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pl_silu, 0, 1, &v->silu_ds, 0, NULL);
+    v->cmd_push(v->q_cb, v->pl_silu, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc_si), pc_si);
+    v->cmd_dispatch(v->q_cb, (pc_si[0] + 63u) / 64u, 1u, 1u);
+    v->cmd_barrier(v->q_cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+
+    v->cmd_bind_pipe(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, pd);
+    v->cmd_bind_ds(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pl_q, 0, 1, &v->q_ds[2], 0, NULL);
+    v->cmd_push(v->q_cb, v->pl_q, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc_dn), pc_dn);
+    v->cmd_dispatch(v->q_cb, gx_d, n_tok, 1u);
+
+    v->end_cb(v->q_cb);
+
+    VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, 1, &v->q_cb, 0, NULL };
+    VkResult sr = v->q_submit(v->queue, 1, &si, v->q_fence);
+    VkResult wr = (sr == VK_SUCCESS) ? v->wait_fences(v->dev, 1, &v->q_fence, 1, 30000000000ULL) : sr;
+    double t2 = vk_now_ms();
+    if (sr != VK_SUCCESS || wr != VK_SUCCESS) {
+        if (sr == VK_ERROR_DEVICE_LOST || wr == VK_ERROR_DEVICE_LOST) v->dev_lost = 1;
+        return HELIX_ERR_IO;
+    }
+
+    memcpy(out, (const uint8_t*)v->y_map + down_off, x_bytes);
+    double t3 = vk_now_ms();
+
+    v->q_ops += 5; /* rmsnorm + gate + up + silu_mul + down */
     v->q_submits += 1;
     v->q_fences += 1;
     v->q_upload_bytes += x_bytes;
