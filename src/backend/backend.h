@@ -166,6 +166,14 @@ void helix_vk_perf_stats(const helix_bk_ctx_t* ctx, uint64_t* out_ops,
                          uint64_t* out_persist_bytes);
 void helix_vk_perf_stats_v2(const helix_bk_ctx_t* ctx, helix_vk_perf_v2_t* out);
 
+/* Helix Milestone H: Real GPU RMSNorm and NeoX RoPE F32 kernels (verified on hardware). */
+helix_status_t helix_vk_rmsnorm_f32(helix_bk_ctx_t* ctx,
+                                    const float* x, const float* w, float* out,
+                                    uint32_t rows, uint32_t cols, float eps);
+helix_status_t helix_vk_rope_neox_f32(helix_bk_ctx_t* ctx,
+                                      float* qk, const float* cos_row, const float* sin_row,
+                                      uint32_t n_heads, uint32_t head_dim);
+
 #ifdef __cplusplus
 }
 #endif

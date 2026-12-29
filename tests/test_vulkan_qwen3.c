@@ -101,6 +101,51 @@ static int test_quant_kernels(helix_bk_ctx_t* vk) {
     }
     bdna_ggml_quant_set_kernel_mode(BDNA_QKERNEL_AUTO);
     free(x); free(yc); free(yv);
+
+    /* Milestone H: Verify real GPU RMSNorm + NeoX RoPE SPIR-V kernels on hardware! */
+    const uint32_t rm_r = 4, rm_c = 1024;
+    float* rx = (float*)malloc((size_t)rm_r * rm_c * 4);
+    float* rw = (float*)malloc((size_t)rm_c * 4);
+    float* rc = (float*)malloc((size_t)rm_r * rm_c * 4);
+    float* rg = (float*)malloc((size_t)rm_r * rm_c * 4);
+    CHECK(rx && rw && rc && rg);
+    for (size_t i = 0; i < (size_t)rm_r * rm_c; i++) rx[i] = sinf((float)i * 0.13f);
+    for (size_t i = 0; i < rm_c; i++) rw[i] = 0.8f + 0.4f * cosf((float)i * 0.05f);
+    float eps = 1e-6f;
+    for (uint32_t r = 0; r < rm_r; r++) {
+        double ss = 0.0;
+        for (uint32_t c = 0; c < rm_c; c++) { double v = rx[r * rm_c + c]; ss += v * v; }
+        float inv = 1.0f / sqrtf((float)(ss / rm_c) + eps);
+        for (uint32_t c = 0; c < rm_c; c++) rc[r * rm_c + c] = rx[r * rm_c + c] * inv * rw[c];
+    }
+    CHECK(helix_vk_rmsnorm_f32(vk, rx, rw, rg, rm_r, rm_c, eps) == HELIX_OK);
+    double rcos = cosine(rc, rg, (size_t)rm_r * rm_c);
+    float rmx = max_err(rc, rg, (size_t)rm_r * rm_c);
+    printf("  [op]    RMSNorm (%ux%u): cos=%.7f max_err=%.3e\n", rm_r, rm_c, rcos, rmx);
+    CHECK(rcos > 0.999999 && rmx < 1e-5f);
+    free(rx); free(rw); free(rc); free(rg);
+
+    const uint32_t nh = 16, hd = 128;
+    float* qc = (float*)malloc((size_t)nh * hd * 4);
+    float* qg = (float*)malloc((size_t)nh * hd * 4);
+    float* cr = (float*)malloc((size_t)(hd / 2) * 4);
+    float* sr = (float*)malloc((size_t)(hd / 2) * 4);
+    CHECK(qc && qg && cr && sr);
+    for (size_t i = 0; i < (size_t)nh * hd; i++) qc[i] = qg[i] = cosf((float)i * 0.07f);
+    for (uint32_t i = 0; i < hd / 2; i++) { cr[i] = cosf((float)i * 0.1f); sr[i] = sinf((float)i * 0.1f); }
+    for (uint32_t h = 0; h < nh; h++) {
+        for (uint32_t i = 0; i < hd / 2; i++) {
+            float x0 = qc[h * hd + i], x1 = qc[h * hd + i + hd / 2];
+            qc[h * hd + i]          = x0 * cr[i] - x1 * sr[i];
+            qc[h * hd + i + hd / 2] = x0 * sr[i] + x1 * cr[i];
+        }
+    }
+    CHECK(helix_vk_rope_neox_f32(vk, qg, cr, sr, nh, hd) == HELIX_OK);
+    double qcos = cosine(qc, qg, (size_t)nh * hd);
+    float qmx = max_err(qc, qg, (size_t)nh * hd);
+    printf("  [op]    RoPE    (%ux%u): cos=%.7f max_err=%.3e\n", nh, hd, qcos, qmx);
+    CHECK(qcos > 0.999999 && qmx < 1e-5f);
+    free(qc); free(qg); free(cr); free(sr);
     return 0;
 }
 

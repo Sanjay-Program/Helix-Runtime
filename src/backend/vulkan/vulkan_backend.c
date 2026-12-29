@@ -218,8 +218,8 @@ typedef struct {
     /* Helix 4.5: Quantized GGUF matmul pipelines (shared 3-binding DSL) */
     VkDescriptorSetLayout dsl_q;
     VkPipelineLayout pl_q;
-    VkShaderModule sm_q4k, sm_q6k, sm_q8_0;
-    VkPipeline pipe_q4k, pipe_q6k, pipe_q8_0;
+    VkShaderModule sm_q4k, sm_q6k, sm_q8_0, sm_rmsnorm, sm_rope;
+    VkPipeline pipe_q4k, pipe_q6k, pipe_q8_0, pipe_rmsnorm, pipe_rope;
 
     /* Persistent reusable activation/output GPU buffers + mapped pointers */
     VkBuffer x_buf, y_buf;
@@ -574,11 +574,17 @@ helix_status_t helix_vk_ctx_open(helix_bk_ctx_t** out, char* err, size_t err_cap
     VkPipelineLayoutCreateInfo qpl_ci = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, 0, 1, &v->dsl_q, 1, &qpcr };
     if (v->create_dsl(v->dev, &qdsl_ci, NULL, &v->dsl_q) == VK_SUCCESS &&
         v->create_pl(v->dev, &qpl_ci, NULL, &v->pl_q) == VK_SUCCESS) {
-        const uint32_t* spvs[3] = { helix_spv_q4k_matmul, helix_spv_q6k_matmul, helix_spv_q8_0_matmul };
-        size_t spv_sz[3] = { sizeof(helix_spv_q4k_matmul), sizeof(helix_spv_q6k_matmul), sizeof(helix_spv_q8_0_matmul) };
-        VkShaderModule* sms[3] = { &v->sm_q4k, &v->sm_q6k, &v->sm_q8_0 };
-        VkPipeline* pipes[3] = { &v->pipe_q4k, &v->pipe_q6k, &v->pipe_q8_0 };
-        for (int k = 0; k < 3; k++) {
+        const uint32_t* spvs[5] = {
+            helix_spv_q4k_matmul, helix_spv_q6k_matmul, helix_spv_q8_0_matmul,
+            helix_spv_rmsnorm_f32, helix_spv_rope_neox_f32
+        };
+        size_t spv_sz[5] = {
+            sizeof(helix_spv_q4k_matmul), sizeof(helix_spv_q6k_matmul), sizeof(helix_spv_q8_0_matmul),
+            sizeof(helix_spv_rmsnorm_f32), sizeof(helix_spv_rope_neox_f32)
+        };
+        VkShaderModule* sms[5] = { &v->sm_q4k, &v->sm_q6k, &v->sm_q8_0, &v->sm_rmsnorm, &v->sm_rope };
+        VkPipeline* pipes[5] = { &v->pipe_q4k, &v->pipe_q6k, &v->pipe_q8_0, &v->pipe_rmsnorm, &v->pipe_rope };
+        for (int k = 0; k < 5; k++) {
             VkShaderModuleCreateInfo sm_ci = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, spv_sz[k], spvs[k] };
             if (v->create_sm(v->dev, &sm_ci, NULL, sms[k]) == VK_SUCCESS) {
                 VkPipelineShaderStageCreateInfo st = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_COMPUTE_BIT, *sms[k], "main", NULL };
@@ -650,10 +656,14 @@ void helix_vk_ctx_close(helix_bk_ctx_t* ctx_raw) {
             if (v->x_mem) v->free_mem(v->dev, v->x_mem, NULL);
             if (v->y_mem) v->free_mem(v->dev, v->y_mem, NULL);
             if (v->q_fence) v->destroy_fence(v->dev, v->q_fence, NULL);
-            if (v->pipe_q8_0) v->destroy_pipe(v->dev, v->pipe_q8_0, NULL);
-            if (v->pipe_q6k)  v->destroy_pipe(v->dev, v->pipe_q6k, NULL);
-            if (v->pipe_q4k)  v->destroy_pipe(v->dev, v->pipe_q4k, NULL);
-            if (v->sm_q8_0)   v->destroy_sm(v->dev, v->sm_q8_0, NULL);
+            if (v->pipe_rope)    v->destroy_pipe(v->dev, v->pipe_rope, NULL);
+            if (v->pipe_rmsnorm) v->destroy_pipe(v->dev, v->pipe_rmsnorm, NULL);
+            if (v->pipe_q8_0)    v->destroy_pipe(v->dev, v->pipe_q8_0, NULL);
+            if (v->pipe_q6k)     v->destroy_pipe(v->dev, v->pipe_q6k, NULL);
+            if (v->pipe_q4k)     v->destroy_pipe(v->dev, v->pipe_q4k, NULL);
+            if (v->sm_rope)      v->destroy_sm(v->dev, v->sm_rope, NULL);
+            if (v->sm_rmsnorm)   v->destroy_sm(v->dev, v->sm_rmsnorm, NULL);
+            if (v->sm_q8_0)      v->destroy_sm(v->dev, v->sm_q8_0, NULL);
             if (v->sm_q6k)    v->destroy_sm(v->dev, v->sm_q6k, NULL);
             if (v->sm_q4k)    v->destroy_sm(v->dev, v->sm_q4k, NULL);
             if (v->pl_q)      v->destroy_pl(v->dev, v->pl_q, NULL);
@@ -1109,4 +1119,56 @@ void helix_vk_perf_stats_v2(const helix_bk_ctx_t* ctx, helix_vk_perf_v2_t* out) 
     out->ext_push_desc = v->ext_push_desc;
     out->ext_timeline_sem = v->ext_timeline_sem;
     out->dev_lost = v->dev_lost;
+}
+
+helix_status_t helix_vk_rmsnorm_f32(helix_bk_ctx_t* ctx,
+                                    const float* x, const float* w, float* out,
+                                    uint32_t rows, uint32_t cols, float eps) {
+    if (!ctx || !x || !w || !out || rows == 0 || cols == 0) return HELIX_ERR_INVALID;
+    vk_state_t* v = ((struct helix_bk_ctx_vk*)ctx)->vk;
+    if (!v || v->dev_lost || !v->pipe_rmsnorm) return HELIX_ERR_UNSUPPORTED;
+    size_t sx = (size_t)rows * cols * sizeof(float);
+    size_t sw = (size_t)cols * sizeof(float);
+    helix_bk_buf_t *bx = NULL, *bw = NULL, *bo = NULL;
+    if (helix_vk_buf_alloc(ctx, sx, &bx) != HELIX_OK ||
+        helix_vk_buf_alloc(ctx, sw, &bw) != HELIX_OK ||
+        helix_vk_buf_alloc(ctx, sx, &bo) != HELIX_OK) {
+        helix_vk_buf_free(ctx, bx); helix_vk_buf_free(ctx, bw); helix_vk_buf_free(ctx, bo);
+        return HELIX_ERR_NOMEM;
+    }
+    helix_vk_buf_upload(ctx, bx, x, sx);
+    helix_vk_buf_upload(ctx, bw, w, sw);
+    uint32_t pc[3]; pc[0] = rows; pc[1] = cols; memcpy(&pc[2], &eps, 4);
+    struct helix_bk_buf_vk* bufs[3] = { (struct helix_bk_buf_vk*)bx, (struct helix_bk_buf_vk*)bw, (struct helix_bk_buf_vk*)bo };
+    helix_status_t st = dispatch_vk(v, v->pipe_rmsnorm, v->pl_q, v->dsl_q, bufs, 3, pc, sizeof(pc), rows, 1u, 1u);
+    if (st == HELIX_OK) st = helix_vk_buf_download(ctx, bo, out, sx);
+    helix_vk_buf_free(ctx, bx); helix_vk_buf_free(ctx, bw); helix_vk_buf_free(ctx, bo);
+    return st;
+}
+
+helix_status_t helix_vk_rope_neox_f32(helix_bk_ctx_t* ctx,
+                                      float* qk, const float* cos_row, const float* sin_row,
+                                      uint32_t n_heads, uint32_t head_dim) {
+    if (!ctx || !qk || !cos_row || !sin_row || n_heads == 0 || head_dim == 0 || (head_dim & 1u))
+        return HELIX_ERR_INVALID;
+    vk_state_t* v = ((struct helix_bk_ctx_vk*)ctx)->vk;
+    if (!v || v->dev_lost || !v->pipe_rope) return HELIX_ERR_UNSUPPORTED;
+    size_t sqk = (size_t)n_heads * head_dim * sizeof(float);
+    size_t scs = (size_t)(head_dim / 2u) * sizeof(float);
+    helix_bk_buf_t *bq = NULL, *bc = NULL, *bs = NULL;
+    if (helix_vk_buf_alloc(ctx, sqk, &bq) != HELIX_OK ||
+        helix_vk_buf_alloc(ctx, scs, &bc) != HELIX_OK ||
+        helix_vk_buf_alloc(ctx, scs, &bs) != HELIX_OK) {
+        helix_vk_buf_free(ctx, bq); helix_vk_buf_free(ctx, bc); helix_vk_buf_free(ctx, bs);
+        return HELIX_ERR_NOMEM;
+    }
+    helix_vk_buf_upload(ctx, bq, qk, sqk);
+    helix_vk_buf_upload(ctx, bc, cos_row, scs);
+    helix_vk_buf_upload(ctx, bs, sin_row, scs);
+    uint32_t pc[3] = { n_heads, head_dim, 0 };
+    struct helix_bk_buf_vk* bufs[3] = { (struct helix_bk_buf_vk*)bq, (struct helix_bk_buf_vk*)bc, (struct helix_bk_buf_vk*)bs };
+    helix_status_t st = dispatch_vk(v, v->pipe_rope, v->pl_q, v->dsl_q, bufs, 3, pc, sizeof(pc), n_heads, 1u, 1u);
+    if (st == HELIX_OK) st = helix_vk_buf_download(ctx, bq, qk, sqk);
+    helix_vk_buf_free(ctx, bq); helix_vk_buf_free(ctx, bc); helix_vk_buf_free(ctx, bs);
+    return st;
 }

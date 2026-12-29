@@ -91,6 +91,7 @@ BI_LocalInvocationIndex = 29
 ScopeWorkgroup = 2
 SemWorkgroupAcqRel = 0x0108
 GLSL_Exp = 27
+GLSL_InverseSqrt = 32
 GLSL_UnpackHalf2x16 = 62
 
 
@@ -1004,6 +1005,218 @@ def _emit_silu_mul_f32():
     return s.build()
 
 
+def emit_rmsnorm_f32():
+    """Real GPU RMSNorm (Helix Milestone H):
+    Bindings: 0 = float x[], 1 = float w[], 2 = float out[].
+    Push constants: { uint rows; uint cols; float eps; }.
+    Dispatch: (rows, 1, 1), local_size = (64, 1, 1).
+    """
+    s = Spv()
+    s.op(s.caps, OpCapability, CapShader)
+    ext = s.id(); s.op(s.exts, OpExtInstImport, ext, *encode_str("GLSL.std.450"))
+    s.op(s.mem, OpMemoryModel, AddrLogical, MemGLSL450)
+
+    t_void = s.id(); s.op(s.types, OpTypeVoid, t_void)
+    t_fn = s.id(); s.op(s.types, OpTypeFunction, t_fn, t_void)
+    t_bool = s.id(); s.op(s.types, OpTypeBool, t_bool)
+    t_u32 = s.id(); s.op(s.types, OpTypeInt, t_u32, 32, 0)
+    t_f32 = s.id(); s.op(s.types, OpTypeFloat, t_f32, 32)
+    t_v3u = s.id(); s.op(s.types, OpTypeVector, t_v3u, t_u32, 3)
+
+    c0 = s.uconst(t_u32, 0); c1 = s.uconst(t_u32, 1); c2 = s.uconst(t_u32, 2); c64 = s.uconst(t_u32, 64)
+    cf0 = s.fconst(t_f32, 0.0)
+    t_sh = s.id(); s.op(s.types, OpTypeArray, t_sh, t_f32, c64)
+    t_rf = s.id(); s.op(s.types, OpTypeRuntimeArray, t_rf, t_f32); s.op(s.decos, OpDecorate, t_rf, DecArrayStride, 4)
+    t_bf = s.id(); s.op(s.types, OpTypeStruct, t_bf, t_rf); s.op(s.decos, OpDecorate, t_bf, DecBufferBlock); s.op(s.decos, OpMemberDecorate, t_bf, 0, DecOffset, 0)
+    t_pc = s.id(); s.op(s.types, OpTypeStruct, t_pc, t_u32, t_u32, t_f32); s.op(s.decos, OpDecorate, t_pc, DecBlock)
+    for i in range(3): s.op(s.decos, OpMemberDecorate, t_pc, i, DecOffset, i * 4)
+
+    pt_bf = s.id(); s.op(s.types, OpTypePointer, pt_bf, SCUniform, t_bf)
+    pt_f  = s.id(); s.op(s.types, OpTypePointer, pt_f,  SCUniform, t_f32)
+    pt_pc = s.id(); s.op(s.types, OpTypePointer, pt_pc, SCPushConstant, t_pc)
+    pt_pcu= s.id(); s.op(s.types, OpTypePointer, pt_pcu,SCPushConstant, t_u32)
+    pt_pcf= s.id(); s.op(s.types, OpTypePointer, pt_pcf,SCPushConstant, t_f32)
+    pt_wg = s.id(); s.op(s.types, OpTypePointer, pt_wg, SCInput, t_v3u)
+    pt_li = s.id(); s.op(s.types, OpTypePointer, pt_li, SCInput, t_u32)
+    pt_sh = s.id(); s.op(s.types, OpTypePointer, pt_sh, SCWorkgroup, t_sh)
+    pt_shf= s.id(); s.op(s.types, OpTypePointer, pt_shf,SCWorkgroup, t_f32)
+    pt_sc = s.id(); s.op(s.types, OpTypePointer, pt_sc, SCWorkgroup, t_f32)
+
+    vx = s.id(); s.op(s.types, OpVariable, pt_bf, vx, SCUniform)
+    vw = s.id(); s.op(s.types, OpVariable, pt_bf, vw, SCUniform)
+    vo = s.id(); s.op(s.types, OpVariable, pt_bf, vo, SCUniform)
+    vpc= s.id(); s.op(s.types, OpVariable, pt_pc, vpc, SCPushConstant)
+    vwg= s.id(); s.op(s.types, OpVariable, pt_wg, vwg, SCInput)
+    vli= s.id(); s.op(s.types, OpVariable, pt_li, vli, SCInput)
+    vsh= s.id(); s.op(s.types, OpVariable, pt_sh, vsh, SCWorkgroup)
+    vinv= s.id(); s.op(s.types, OpVariable, pt_sc, vinv, SCWorkgroup)
+
+    s.op(s.decos, OpDecorate, vx, DecDescriptorSet, 0); s.op(s.decos, OpDecorate, vx, DecBinding, 0); s.op(s.decos, OpDecorate, vx, DecNonWritable)
+    s.op(s.decos, OpDecorate, vw, DecDescriptorSet, 0); s.op(s.decos, OpDecorate, vw, DecBinding, 1); s.op(s.decos, OpDecorate, vw, DecNonWritable)
+    s.op(s.decos, OpDecorate, vo, DecDescriptorSet, 0); s.op(s.decos, OpDecorate, vo, DecBinding, 2)
+    s.op(s.decos, OpDecorate, vwg, DecBuiltIn, BI_WorkGroupId)
+    s.op(s.decos, OpDecorate, vli, DecBuiltIn, BI_LocalInvocationIndex)
+
+    fn = s.id()
+    s.op(s.entries, OpEntryPoint, ExecGLCompute, fn, *encode_str("main"), vwg, vli)
+    s.op(s.modes, OpExecutionMode, fn, ModeLocalSize, 64, 1, 1)
+
+    le = s.id(); lh1 = s.id(); lb1 = s.id(); lc1 = s.id(); le1 = s.id()
+    lr0 = s.id(); lrh = s.id(); lrb = s.id(); lrc = s.id(); lre = s.id()
+    lmid = s.id(); lh2 = s.id(); lb2 = s.id(); lc2 = s.id(); lex = s.id()
+
+    s.op(s.funcs, OpFunction, t_void, fn, 0, t_fn); s.op(s.funcs, OpLabel, le)
+    wg = s.id(); s.op(s.funcs, OpLoad, t_v3u, wg, vwg)
+    row = s.id(); s.op(s.funcs, OpCompositeExtract, t_u32, row, wg, 0)
+    tid = s.id(); s.op(s.funcs, OpLoad, t_u32, tid, vli)
+    pcols = s.id(); s.op(s.funcs, OpAccessChain, pt_pcu, pcols, vpc, c1); cols = s.id(); s.op(s.funcs, OpLoad, t_u32, cols, pcols)
+    peps = s.id(); s.op(s.funcs, OpAccessChain, pt_pcf, peps, vpc, c2); eps = s.id(); s.op(s.funcs, OpLoad, t_f32, eps, peps)
+    base = s.id(); s.op(s.funcs, OpIMul, t_u32, base, row, cols)
+    s.op(s.funcs, OpBranch, lh1)
+
+    s.op(s.funcs, OpLabel, lh1)
+    i1 = s.id(); a1 = s.id(); i1n = s.id(); a1n = s.id()
+    s.op(s.funcs, OpPhi, t_u32, i1, tid, le, i1n, lc1)
+    s.op(s.funcs, OpPhi, t_f32, a1, cf0, le, a1n, lc1)
+    ok1 = s.id(); s.op(s.funcs, OpULessThan, t_bool, ok1, i1, cols)
+    s.op(s.funcs, OpLoopMerge, le1, lc1, 0); s.op(s.funcs, OpBranchConditional, ok1, lb1, le1)
+    s.op(s.funcs, OpLabel, lb1)
+    xi = s.id(); s.op(s.funcs, OpIAdd, t_u32, xi, base, i1)
+    px = s.id(); s.op(s.funcs, OpAccessChain, pt_f, px, vx, c0, xi); xv = s.id(); s.op(s.funcs, OpLoad, t_f32, xv, px)
+    sq = s.id(); s.op(s.funcs, OpFMul, t_f32, sq, xv, xv); s.op(s.funcs, OpFAdd, t_f32, a1n, a1, sq)
+    s.op(s.funcs, OpBranch, lc1)
+    s.op(s.funcs, OpLabel, lc1); s.op(s.funcs, OpIAdd, t_u32, i1n, i1, c64); s.op(s.funcs, OpBranch, lh1)
+
+    s.op(s.funcs, OpLabel, le1)
+    psh = s.id(); s.op(s.funcs, OpAccessChain, pt_shf, psh, vsh, tid); s.op(s.funcs, OpStore, psh, a1)
+    s.op(s.funcs, OpControlBarrier, s.uconst(t_u32, ScopeWorkgroup), s.uconst(t_u32, ScopeWorkgroup), s.uconst(t_u32, SemWorkgroupAcqRel))
+    ist0 = s.id(); s.op(s.funcs, OpULessThan, t_bool, ist0, tid, c1)
+    s.op(s.funcs, OpSelectionMerge, lmid, 0); s.op(s.funcs, OpBranchConditional, ist0, lr0, lmid)
+
+    s.op(s.funcs, OpLabel, lr0); s.op(s.funcs, OpBranch, lrh)
+    s.op(s.funcs, OpLabel, lrh)
+    rp = s.id(); sp = s.id(); rn = s.id(); sn = s.id()
+    s.op(s.funcs, OpPhi, t_u32, rp, c0, lr0, rn, lrc); s.op(s.funcs, OpPhi, t_f32, sp, cf0, lr0, sn, lrc)
+    rok = s.id(); s.op(s.funcs, OpULessThan, t_bool, rok, rp, c64)
+    s.op(s.funcs, OpLoopMerge, lre, lrc, 0); s.op(s.funcs, OpBranchConditional, rok, lrb, lre)
+    s.op(s.funcs, OpLabel, lrb)
+    psr = s.id(); s.op(s.funcs, OpAccessChain, pt_shf, psr, vsh, rp); svr = s.id(); s.op(s.funcs, OpLoad, t_f32, svr, psr)
+    s.op(s.funcs, OpFAdd, t_f32, sn, sp, svr); s.op(s.funcs, OpBranch, lrc)
+    s.op(s.funcs, OpLabel, lrc); s.op(s.funcs, OpIAdd, t_u32, rn, rp, c1); s.op(s.funcs, OpBranch, lrh)
+    s.op(s.funcs, OpLabel, lre)
+    fcols = s.id(); s.op(s.funcs, OpConvertUToF, t_f32, fcols, cols)
+    mean = s.id(); s.op(s.funcs, OpFDiv, t_f32, mean, sp, fcols)
+    me = s.id(); s.op(s.funcs, OpFAdd, t_f32, me, mean, eps)
+    invv = s.id(); s.op(s.funcs, OpExtInst, t_f32, invv, ext, GLSL_InverseSqrt, me)
+    s.op(s.funcs, OpStore, vinv, invv); s.op(s.funcs, OpBranch, lmid)
+
+    s.op(s.funcs, OpLabel, lmid)
+    s.op(s.funcs, OpControlBarrier, s.uconst(t_u32, ScopeWorkgroup), s.uconst(t_u32, ScopeWorkgroup), s.uconst(t_u32, SemWorkgroupAcqRel))
+    inv_r = s.id(); s.op(s.funcs, OpLoad, t_f32, inv_r, vinv)
+    s.op(s.funcs, OpBranch, lh2)
+
+    s.op(s.funcs, OpLabel, lh2)
+    i2 = s.id(); i2n = s.id()
+    s.op(s.funcs, OpPhi, t_u32, i2, tid, lmid, i2n, lc2)
+    ok2 = s.id(); s.op(s.funcs, OpULessThan, t_bool, ok2, i2, cols)
+    s.op(s.funcs, OpLoopMerge, lex, lc2, 0); s.op(s.funcs, OpBranchConditional, ok2, lb2, lex)
+    s.op(s.funcs, OpLabel, lb2)
+    xi2 = s.id(); s.op(s.funcs, OpIAdd, t_u32, xi2, base, i2)
+    px2 = s.id(); s.op(s.funcs, OpAccessChain, pt_f, px2, vx, c0, xi2); xv2 = s.id(); s.op(s.funcs, OpLoad, t_f32, xv2, px2)
+    pw2 = s.id(); s.op(s.funcs, OpAccessChain, pt_f, pw2, vw, c0, i2); wv2 = s.id(); s.op(s.funcs, OpLoad, t_f32, wv2, pw2)
+    t1 = s.id(); s.op(s.funcs, OpFMul, t_f32, t1, xv2, inv_r)
+    res = s.id(); s.op(s.funcs, OpFMul, t_f32, res, t1, wv2)
+    po = s.id(); s.op(s.funcs, OpAccessChain, pt_f, po, vo, c0, xi2); s.op(s.funcs, OpStore, po, res)
+    s.op(s.funcs, OpBranch, lc2)
+    s.op(s.funcs, OpLabel, lc2); s.op(s.funcs, OpIAdd, t_u32, i2n, i2, c64); s.op(s.funcs, OpBranch, lh2)
+
+    s.op(s.funcs, OpLabel, lex); s.op(s.funcs, OpReturn); s.op(s.funcs, OpFunctionEnd)
+    return s.build()
+
+
+def emit_rope_neox_f32():
+    """Real GPU NeoX RoPE (in-place, Helix Milestone H):
+    Bindings: 0 = float qk[], 1 = float cos_row[], 2 = float sin_row[].
+    Push constants: { uint n_heads; uint head_dim; uint pad; }.
+    Dispatch: (n_heads, 1, 1), local_size = (64, 1, 1).
+    """
+    s = Spv()
+    s.op(s.caps, OpCapability, CapShader)
+    s.op(s.mem, OpMemoryModel, AddrLogical, MemGLSL450)
+    t_void = s.id(); s.op(s.types, OpTypeVoid, t_void)
+    t_fn = s.id(); s.op(s.types, OpTypeFunction, t_fn, t_void)
+    t_bool = s.id(); s.op(s.types, OpTypeBool, t_bool)
+    t_u32 = s.id(); s.op(s.types, OpTypeInt, t_u32, 32, 0)
+    t_f32 = s.id(); s.op(s.types, OpTypeFloat, t_f32, 32)
+    t_v3u = s.id(); s.op(s.types, OpTypeVector, t_v3u, t_u32, 3)
+
+    c0 = s.uconst(t_u32, 0); c1 = s.uconst(t_u32, 1); c64 = s.uconst(t_u32, 64)
+    t_rf = s.id(); s.op(s.types, OpTypeRuntimeArray, t_rf, t_f32); s.op(s.decos, OpDecorate, t_rf, DecArrayStride, 4)
+    t_bf = s.id(); s.op(s.types, OpTypeStruct, t_bf, t_rf); s.op(s.decos, OpDecorate, t_bf, DecBufferBlock); s.op(s.decos, OpMemberDecorate, t_bf, 0, DecOffset, 0)
+    t_pc = s.id(); s.op(s.types, OpTypeStruct, t_pc, t_u32, t_u32, t_u32); s.op(s.decos, OpDecorate, t_pc, DecBlock)
+    for i in range(3): s.op(s.decos, OpMemberDecorate, t_pc, i, DecOffset, i * 4)
+
+    pt_bf = s.id(); s.op(s.types, OpTypePointer, pt_bf, SCUniform, t_bf)
+    pt_f  = s.id(); s.op(s.types, OpTypePointer, pt_f,  SCUniform, t_f32)
+    pt_pc = s.id(); s.op(s.types, OpTypePointer, pt_pc, SCPushConstant, t_pc)
+    pt_pcu= s.id(); s.op(s.types, OpTypePointer, pt_pcu,SCPushConstant, t_u32)
+    pt_wg = s.id(); s.op(s.types, OpTypePointer, pt_wg, SCInput, t_v3u)
+    pt_li = s.id(); s.op(s.types, OpTypePointer, pt_li, SCInput, t_u32)
+
+    vq = s.id(); s.op(s.types, OpVariable, pt_bf, vq, SCUniform)
+    vc = s.id(); s.op(s.types, OpVariable, pt_bf, vc, SCUniform)
+    vs = s.id(); s.op(s.types, OpVariable, pt_bf, vs, SCUniform)
+    vpc= s.id(); s.op(s.types, OpVariable, pt_pc, vpc, SCPushConstant)
+    vwg= s.id(); s.op(s.types, OpVariable, pt_wg, vwg, SCInput)
+    vli= s.id(); s.op(s.types, OpVariable, pt_li, vli, SCInput)
+
+    s.op(s.decos, OpDecorate, vq, DecDescriptorSet, 0); s.op(s.decos, OpDecorate, vq, DecBinding, 0)
+    s.op(s.decos, OpDecorate, vc, DecDescriptorSet, 0); s.op(s.decos, OpDecorate, vc, DecBinding, 1); s.op(s.decos, OpDecorate, vc, DecNonWritable)
+    s.op(s.decos, OpDecorate, vs, DecDescriptorSet, 0); s.op(s.decos, OpDecorate, vs, DecBinding, 2); s.op(s.decos, OpDecorate, vs, DecNonWritable)
+    s.op(s.decos, OpDecorate, vwg, DecBuiltIn, BI_WorkGroupId)
+    s.op(s.decos, OpDecorate, vli, DecBuiltIn, BI_LocalInvocationIndex)
+
+    fn = s.id()
+    s.op(s.entries, OpEntryPoint, ExecGLCompute, fn, *encode_str("main"), vwg, vli)
+    s.op(s.modes, OpExecutionMode, fn, ModeLocalSize, 64, 1, 1)
+
+    le = s.id(); lh = s.id(); lb = s.id(); lc = s.id(); lx = s.id()
+    s.op(s.funcs, OpFunction, t_void, fn, 0, t_fn); s.op(s.funcs, OpLabel, le)
+    wg = s.id(); s.op(s.funcs, OpLoad, t_v3u, wg, vwg)
+    h = s.id(); s.op(s.funcs, OpCompositeExtract, t_u32, h, wg, 0)
+    tid = s.id(); s.op(s.funcs, OpLoad, t_u32, tid, vli)
+    pd = s.id(); s.op(s.funcs, OpAccessChain, pt_pcu, pd, vpc, c1); dim = s.id(); s.op(s.funcs, OpLoad, t_u32, dim, pd)
+    half = s.id(); s.op(s.funcs, OpShiftRightLogical, t_u32, half, dim, c1)
+    hb = s.id(); s.op(s.funcs, OpIMul, t_u32, hb, h, dim)
+    s.op(s.funcs, OpBranch, lh)
+
+    s.op(s.funcs, OpLabel, lh)
+    ip = s.id(); in_ = s.id()
+    s.op(s.funcs, OpPhi, t_u32, ip, tid, le, in_, lc)
+    ok = s.id(); s.op(s.funcs, OpULessThan, t_bool, ok, ip, half)
+    s.op(s.funcs, OpLoopMerge, lx, lc, 0); s.op(s.funcs, OpBranchConditional, ok, lb, lx)
+
+    s.op(s.funcs, OpLabel, lb)
+    i0 = s.id(); s.op(s.funcs, OpIAdd, t_u32, i0, hb, ip)
+    i1 = s.id(); s.op(s.funcs, OpIAdd, t_u32, i1, i0, half)
+    p0 = s.id(); s.op(s.funcs, OpAccessChain, pt_f, p0, vq, c0, i0); x0 = s.id(); s.op(s.funcs, OpLoad, t_f32, x0, p0)
+    p1 = s.id(); s.op(s.funcs, OpAccessChain, pt_f, p1, vq, c0, i1); x1 = s.id(); s.op(s.funcs, OpLoad, t_f32, x1, p1)
+    pc_ = s.id(); s.op(s.funcs, OpAccessChain, pt_f, pc_, vc, c0, ip); cv = s.id(); s.op(s.funcs, OpLoad, t_f32, cv, pc_)
+    ps_ = s.id(); s.op(s.funcs, OpAccessChain, pt_f, ps_, vs, c0, ip); sv = s.id(); s.op(s.funcs, OpLoad, t_f32, sv, ps_)
+    x0c = s.id(); s.op(s.funcs, OpFMul, t_f32, x0c, x0, cv)
+    x1s = s.id(); s.op(s.funcs, OpFMul, t_f32, x1s, x1, sv)
+    y0 = s.id(); s.op(s.funcs, OpFSub, t_f32, y0, x0c, x1s)
+    x0s = s.id(); s.op(s.funcs, OpFMul, t_f32, x0s, x0, sv)
+    x1c = s.id(); s.op(s.funcs, OpFMul, t_f32, x1c, x1, cv)
+    y1 = s.id(); s.op(s.funcs, OpFAdd, t_f32, y1, x0s, x1c)
+    s.op(s.funcs, OpStore, p0, y0); s.op(s.funcs, OpStore, p1, y1)
+    s.op(s.funcs, OpBranch, lc)
+
+    s.op(s.funcs, OpLabel, lc); s.op(s.funcs, OpIAdd, t_u32, in_, ip, c64); s.op(s.funcs, OpBranch, lh)
+    s.op(s.funcs, OpLabel, lx); s.op(s.funcs, OpReturn); s.op(s.funcs, OpFunctionEnd)
+    return s.build()
+
+
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "src/backend/vulkan/helix_vk_shaders.h"
     shaders = [
@@ -1012,6 +1225,8 @@ if __name__ == "__main__":
         ("helix_spv_q4k_matmul", emit_q4k_matmul()),
         ("helix_spv_q6k_matmul", emit_q6k_matmul()),
         ("helix_spv_q8_0_matmul", emit_q8_0_matmul()),
+        ("helix_spv_rmsnorm_f32", emit_rmsnorm_f32()),
+        ("helix_spv_rope_neox_f32", emit_rope_neox_f32()),
     ]
     with open(out, "w") as f:
         f.write("/* Auto-generated by src/backend/vulkan/gen_spirv.py — SPIR-V 1.3 */\n")
