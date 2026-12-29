@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "backend.h"
+#include "cuda/cuda_backend.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -97,6 +98,9 @@ helix_status_t helix_bk_open(helix_bk_id_t id, helix_bk_ctx_t** out, char* err, 
     if (id == HELIX_BK_VULKAN) {
         return helix_vk_ctx_open(out, err, err_cap);
     }
+    if (id == HELIX_BK_CUDA) {
+        return helix_cuda_ctx_open(out, err, err_cap);
+    }
     if (err && err_cap) {
         helix_bk_info_t info;
         if (helix_bk_get_info(id, &info) == HELIX_OK)
@@ -110,6 +114,7 @@ helix_status_t helix_bk_open(helix_bk_id_t id, helix_bk_ctx_t** out, char* err, 
 void helix_bk_close(helix_bk_ctx_t* ctx) {
     if (!ctx) return;
     if (ctx->id == HELIX_BK_VULKAN) { helix_vk_ctx_close(ctx); return; }
+    if (ctx->id == HELIX_BK_CUDA)   { helix_cuda_ctx_close(ctx); return; }
     free(ctx);
 }
 
@@ -118,6 +123,7 @@ helix_bk_id_t helix_bk_ctx_id(const helix_bk_ctx_t* ctx) { return ctx ? ctx->id 
 const char* helix_bk_ctx_device_name(const helix_bk_ctx_t* ctx) {
     if (!ctx) return "none";
     if (ctx->id == HELIX_BK_VULKAN) return helix_vk_ctx_device_name(ctx);
+    if (ctx->id == HELIX_BK_CUDA)   return helix_cuda_ctx_device_name(ctx);
     return ctx->dev_name;
 }
 
@@ -125,6 +131,7 @@ helix_status_t helix_bk_alloc(helix_bk_ctx_t* ctx, size_t bytes, helix_bk_buf_t*
     if (!ctx || !out || bytes == 0) return HELIX_ERR_INVALID;
     *out = NULL;
     if (ctx->id == HELIX_BK_VULKAN) return helix_vk_buf_alloc(ctx, bytes, out);
+    if (ctx->id == HELIX_BK_CUDA)   return helix_cuda_buf_alloc(ctx, bytes, out);
     helix_bk_buf_t* b = (helix_bk_buf_t*)calloc(1, sizeof(*b));
     if (!b) return HELIX_ERR_NOMEM;
     b->ptr = calloc(1, bytes);
@@ -137,6 +144,7 @@ helix_status_t helix_bk_alloc(helix_bk_ctx_t* ctx, size_t bytes, helix_bk_buf_t*
 void helix_bk_free(helix_bk_ctx_t* ctx, helix_bk_buf_t* buf) {
     if (!buf) return;
     if (ctx && ctx->id == HELIX_BK_VULKAN) { helix_vk_buf_free(ctx, buf); return; }
+    if (ctx && ctx->id == HELIX_BK_CUDA)   { helix_cuda_buf_free(ctx, buf); return; }
     if (buf->ptr) { memset(buf->ptr, 0, buf->bytes); free(buf->ptr); }
     free(buf);
 }
@@ -144,6 +152,7 @@ void helix_bk_free(helix_bk_ctx_t* ctx, helix_bk_buf_t* buf) {
 helix_status_t helix_bk_upload(helix_bk_ctx_t* ctx, helix_bk_buf_t* dst, const void* src, size_t bytes) {
     if (!ctx || !dst || !src || bytes > dst->bytes) return HELIX_ERR_INVALID;
     if (ctx->id == HELIX_BK_VULKAN) return helix_vk_buf_upload(ctx, dst, src, bytes);
+    if (ctx->id == HELIX_BK_CUDA)   return helix_cuda_buf_upload(ctx, dst, src, bytes);
     memcpy(dst->ptr, src, bytes);
     return HELIX_OK;
 }
@@ -151,12 +160,13 @@ helix_status_t helix_bk_upload(helix_bk_ctx_t* ctx, helix_bk_buf_t* dst, const v
 helix_status_t helix_bk_download(helix_bk_ctx_t* ctx, const helix_bk_buf_t* src, void* dst, size_t bytes) {
     if (!ctx || !src || !dst || bytes > src->bytes) return HELIX_ERR_INVALID;
     if (ctx->id == HELIX_BK_VULKAN) return helix_vk_buf_download(ctx, src, dst, bytes);
+    if (ctx->id == HELIX_BK_CUDA)   return helix_cuda_buf_download(ctx, src, dst, bytes);
     memcpy(dst, src->ptr, bytes);
     return HELIX_OK;
 }
 
 helix_status_t helix_bk_sync(helix_bk_ctx_t* ctx) {
-    (void)ctx;
+    if (ctx && ctx->id == HELIX_BK_CUDA) return helix_cuda_ctx_sync(ctx);
     return HELIX_OK; /* Vulkan kernels wait on fence synchronously per submit. */
 }
 
@@ -165,6 +175,7 @@ helix_status_t helix_bk_gemm_f32(helix_bk_ctx_t* ctx,
                                  uint32_t M, uint32_t N, uint32_t K) {
     if (!ctx || !A || !B || !C || M == 0 || N == 0 || K == 0) return HELIX_ERR_INVALID;
     if (ctx->id == HELIX_BK_VULKAN) return helix_vk_gemm_f32(ctx, A, B, C, M, N, K);
+    if (ctx->id == HELIX_BK_CUDA)   return helix_cuda_gemm_f32(ctx, A, B, C, M, N, K);
     for (uint32_t i = 0; i < M; i++) {
         for (uint32_t j = 0; j < N; j++) {
             float acc = 0.0f;
@@ -180,6 +191,7 @@ helix_status_t helix_bk_silu_mul_f32(helix_bk_ctx_t* ctx,
                                      float* gate, const float* up, uint32_t n) {
     if (!ctx || !gate || !up || n == 0) return HELIX_ERR_INVALID;
     if (ctx->id == HELIX_BK_VULKAN) return helix_vk_silu_mul_f32(ctx, gate, up, n);
+    if (ctx->id == HELIX_BK_CUDA)   return helix_cuda_silu_mul_f32(ctx, gate, up, n);
     for (uint32_t i = 0; i < n; i++) {
         float x = gate[i];
         gate[i] = (x / (1.0f + expf(-x))) * up[i];

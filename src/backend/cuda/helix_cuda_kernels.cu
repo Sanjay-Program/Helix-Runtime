@@ -206,6 +206,129 @@ __global__ void helix_k_gqa_attn_f32(const float* __restrict__ q,
     if (tid < head_dim) oh[tid] = (ls > 0.0f) ? (oval / ls) : 0.0f;
 }
 
+/* Residual add: x[i] += r[i] */
+__global__ void helix_k_residual_add_f32(float* __restrict__ x,
+                                         const float* __restrict__ r,
+                                         uint32_t n) {
+    uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) x[i] += r[i];
+}
+
+/* GPU-resident FP16 KV cache write */
+__global__ void helix_k_kv_store_f16(uint16_t* __restrict__ kc,
+                                     uint16_t* __restrict__ vc,
+                                     const float* __restrict__ kin,
+                                     const float* __restrict__ vin,
+                                     uint32_t pos, uint32_t kv_dim) {
+    uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < kv_dim) {
+        __half hk = __float2half_rn(kin[i]);
+        __half hv = __float2half_rn(vin[i]);
+        size_t off = (size_t)pos * kv_dim + i;
+        kc[off] = *reinterpret_cast<const uint16_t*>(&hk);
+        vc[off] = *reinterpret_cast<const uint16_t*>(&hv);
+    }
+}
+
+/* Exact GGUF Q8_0 (34 bytes / 32 elems): 2B f16 scale + 32 x int8. */
+__global__ void helix_k_q8_0_matvec(const uint8_t* __restrict__ w,
+                                    const float* __restrict__ x,
+                                    float* __restrict__ y,
+                                    uint32_t rows, uint32_t cols) {
+    uint32_t row = blockIdx.x;
+    uint32_t tok = blockIdx.y;
+    uint32_t lane = threadIdx.x;
+    uint32_t nb = cols >> 5;
+    const uint8_t* rb = w + (size_t)row * nb * 34u;
+    const float* xb = x + (size_t)tok * cols;
+    float acc = 0.0f;
+    for (uint32_t b = 0; b < nb; b++) {
+        const uint8_t* blk = rb + (size_t)b * 34u;
+        __half dh;
+        memcpy(&dh, blk, 2);
+        float d = __half2float(dh);
+        int8_t q = reinterpret_cast<const int8_t*>(blk + 2)[lane];
+        acc += d * (float)q * xb[b * 32u + lane];
+    }
+    acc = warp_reduce_sum(acc);
+    if (lane == 0) y[(size_t)tok * rows + row] = acc;
+}
+
+/* Online-softmax paged GQA attention over GPU-resident FP16 KV pages. */
+__global__ void helix_k_paged_gqa_attn_f16(const float* __restrict__ q,
+                                           const uint16_t* const* __restrict__ k_pages,
+                                           const uint16_t* const* __restrict__ v_pages,
+                                           float* __restrict__ out,
+                                           int n_kv_heads, int head_dim, int gqa,
+                                           int seq_len, int block_tokens, float scale) {
+    int h = blockIdx.x;
+    int kvh = h / gqa;
+    int kv_stride = n_kv_heads * head_dim;
+    const float* qh = q + (size_t)h * head_dim;
+    float* oh = out + (size_t)h * head_dim;
+    int tid = threadIdx.x;
+
+    float mx = -1e30f, ls = 0.0f, oval = 0.0f;
+    for (int t = 0; t < seq_len; t++) {
+        int pg = t / block_tokens;
+        int off_t = t % block_tokens;
+        const uint16_t* kh = k_pages[pg] + (size_t)off_t * kv_stride + (size_t)kvh * head_dim;
+        const uint16_t* vh = v_pages[pg] + (size_t)off_t * kv_stride + (size_t)kvh * head_dim;
+        float kv = 0.0f, vv = 0.0f;
+        if (tid < head_dim) {
+            __half hkv, hvv;
+            memcpy(&hkv, &kh[tid], 2);
+            memcpy(&hvv, &vh[tid], 2);
+            kv = __half2float(hkv);
+            vv = __half2float(hvv);
+        }
+        float dot = (tid < head_dim) ? (qh[tid] * kv) : 0.0f;
+        dot = warp_reduce_sum(dot);
+        float sc = __shfl_sync(0xffffffffu, dot, 0) * scale;
+        if (sc > mx) {
+            float corr = __expf(mx - sc);
+            ls *= corr;
+            oval *= corr;
+            mx = sc;
+        }
+        float w = __expf(sc - mx);
+        ls += w;
+        if (tid < head_dim) oval += w * vv;
+    }
+    if (tid < head_dim) oh[tid] = (ls > 0.0f) ? (oval / ls) : 0.0f;
+}
+
+/* Single-token MoE top-k softmax router kernel (up to 64 experts). */
+__global__ void helix_k_moe_topk_softmax_f32(const float* __restrict__ logits,
+                                             int n_experts, int top_k,
+                                             int* __restrict__ out_idx,
+                                             float* __restrict__ out_w, int renorm) {
+    if (threadIdx.x != 0 || blockIdx.x != 0) return;
+    float probs[64];
+    int used[64];
+    int n = n_experts < 64 ? n_experts : 64;
+    float mx = -1e30f;
+    for (int i = 0; i < n; i++) { used[i] = 0; if (logits[i] > mx) mx = logits[i]; }
+    float sum = 0.0f;
+    for (int i = 0; i < n; i++) { probs[i] = __expf(logits[i] - mx); sum += probs[i]; }
+    float inv = sum > 0.0f ? (1.0f / sum) : 0.0f;
+    for (int i = 0; i < n; i++) probs[i] *= inv;
+    float wsum = 0.0f;
+    for (int k = 0; k < top_k && k < n; k++) {
+        int best = -1; float bv = -1.0f;
+        for (int i = 0; i < n; i++) {
+            if (!used[i] && probs[i] > bv) { bv = probs[i]; best = i; }
+        }
+        used[best] = 1;
+        out_idx[k] = best;
+        out_w[k] = bv;
+        wsum += bv;
+    }
+    if (renorm && wsum > 0.0f) {
+        for (int k = 0; k < top_k && k < n; k++) out_w[k] /= wsum;
+    }
+}
+
 extern "C" {
 int helix_cu_rmsnorm_f32(const float* x, const float* w, float* out,
                          uint32_t rows, uint32_t cols, float eps, void* stream) {
@@ -221,6 +344,17 @@ int helix_cu_silu_mul_f32(float* gate, const float* up, uint32_t n, void* stream
     helix_k_silu_mul_f32<<<(n + 255u) / 256u, 256, 0, (cudaStream_t)stream>>>(gate, up, n);
     return (int)cudaGetLastError();
 }
+int helix_cu_residual_add_f32(float* x, const float* r, uint32_t n, void* stream) {
+    helix_k_residual_add_f32<<<(n + 255u) / 256u, 256, 0, (cudaStream_t)stream>>>(x, r, n);
+    return (int)cudaGetLastError();
+}
+int helix_cu_kv_store_f16(uint16_t* k_cache, uint16_t* v_cache,
+                          const float* k_in, const float* v_in,
+                          uint32_t pos, uint32_t kv_dim, void* stream) {
+    helix_k_kv_store_f16<<<(kv_dim + 255u) / 256u, 256, 0, (cudaStream_t)stream>>>(
+        k_cache, v_cache, k_in, v_in, pos, kv_dim);
+    return (int)cudaGetLastError();
+}
 int helix_cu_q4k_matvec(const uint8_t* w, const float* x, float* y,
                         uint32_t rows, uint32_t cols, uint32_t n_tok, void* stream) {
     dim3 grid(rows, n_tok, 1);
@@ -233,6 +367,12 @@ int helix_cu_q6k_matvec(const uint8_t* w, const float* x, float* y,
     helix_k_q6k_matvec<<<grid, 32, 0, (cudaStream_t)stream>>>(w, x, y, rows, cols);
     return (int)cudaGetLastError();
 }
+int helix_cu_q8_0_matvec(const uint8_t* w, const float* x, float* y,
+                         uint32_t rows, uint32_t cols, uint32_t n_tok, void* stream) {
+    dim3 grid(rows, n_tok, 1);
+    helix_k_q8_0_matvec<<<grid, 32, 0, (cudaStream_t)stream>>>(w, x, y, rows, cols);
+    return (int)cudaGetLastError();
+}
 int helix_cu_gqa_attn_f32(const float* q, const float* k_cache, const float* v_cache,
                           float* out, int n_heads, int n_kv_heads, int head_dim,
                           int seq_len, int max_ctx, float scale, void* stream) {
@@ -241,6 +381,22 @@ int helix_cu_gqa_attn_f32(const float* q, const float* k_cache, const float* v_c
     int kv_stride = n_kv_heads * head_dim;
     helix_k_gqa_attn_f32<<<n_heads, 32, 0, (cudaStream_t)stream>>>(
         q, k_cache, v_cache, out, n_kv_heads, head_dim, gqa, seq_len, kv_stride, scale);
+    return (int)cudaGetLastError();
+}
+int helix_cu_paged_gqa_attn_f16(const float* q,
+                                const uint16_t* const* k_pages,
+                                const uint16_t* const* v_pages,
+                                float* out, int n_heads, int n_kv_heads, int head_dim,
+                                int seq_len, int block_tokens, float scale, void* stream) {
+    int gqa = n_heads / n_kv_heads;
+    helix_k_paged_gqa_attn_f16<<<n_heads, 32, 0, (cudaStream_t)stream>>>(
+        q, k_pages, v_pages, out, n_kv_heads, head_dim, gqa, seq_len, block_tokens, scale);
+    return (int)cudaGetLastError();
+}
+int helix_cu_moe_topk_softmax_f32(const float* logits, int n_experts, int top_k,
+                                  int* out_idx, float* out_w, int renorm, void* stream) {
+    helix_k_moe_topk_softmax_f32<<<1, 1, 0, (cudaStream_t)stream>>>(
+        logits, n_experts, top_k, out_idx, out_w, renorm);
     return (int)cudaGetLastError();
 }
 }
