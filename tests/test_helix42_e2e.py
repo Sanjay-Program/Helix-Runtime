@@ -60,7 +60,7 @@ def main():
     try:
         # 1. Version & config
         r = run_cli(env, "--version")
-        assert r.returncode == 0 and "4.2.0" in r.stdout, r.stdout
+        assert r.returncode == 0 and "helix 4." in r.stdout, r.stdout
         r = run_cli(env, "config", "set", "port", str(PORT))
         assert r.returncode == 0, r.stderr
         r = run_cli(env, "config", "set", "threads", "4")
@@ -117,7 +117,7 @@ def main():
         dup = subprocess.run([SERVER, "--daemon", "--port", str(PORT)], env=env, capture_output=True, text=True)
         assert dup.returncode == 2 and "already running" in dup.stderr, dup.stderr
         st, ver = req("GET", "/api/version")
-        assert st == 200 and "4.2.0" in ver["version"]
+        assert st == 200 and ver["version"].startswith("4.")
         st, tags = req("GET", "/api/tags")
         assert st == 200 and len(tags["models"]) == 2
         # Never leak private host paths in public API responses

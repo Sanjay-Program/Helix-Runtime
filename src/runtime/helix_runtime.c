@@ -301,6 +301,11 @@ helix_status_t helix_model_mem_stats(const helix_model_t* model, helix_mem_stats
     return HELIX_OK;
 }
 
+/* Internal accessor for Helix 4.3 continuous batching engine (public ABI unchanged). */
+bdna_qwen3_model_t* helix_model_inner_qwen3(helix_model_t* model) {
+    return model ? model->inner : NULL;
+}
+
 helix_status_t helix_tokenize(const helix_model_t* model, const char* text,
                               int parse_special, int* out_ids, size_t cap,
                               size_t* out_n) {

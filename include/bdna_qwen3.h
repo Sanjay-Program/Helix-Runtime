@@ -12,6 +12,14 @@ extern "C" {
 
 typedef struct bdna_qwen3_tokenizer bdna_qwen3_tokenizer_t;
 typedef struct bdna_qwen3_model bdna_qwen3_model_t;
+typedef struct bdna_qwen3_seq bdna_qwen3_seq_t;
+
+typedef struct {
+    bdna_qwen3_seq_t* seq; /* owning isolated sequence handle */
+    int token_id;          /* input token ID for this sequence */
+    int pos;               /* sequence position (>= 0, < active_context_length) */
+    int want_logits;       /* 1 to compute LM-head logits for this item */
+} bdna_qwen3_batch_item_t;
 
 typedef enum {
     BDNA_KV_F32 = 0,
@@ -28,6 +36,12 @@ typedef enum {
     BDNA_ARCH_QWEN3   = 1,
     BDNA_ARCH_QWEN2   = 2
 } bdna_arch_id_t;
+
+typedef enum {
+    BDNA_GPU_OFF    = 0, /* pure CPU (default) */
+    BDNA_GPU_VULKAN = 1, /* offload ALL supported Q4_K/Q6_K/Q8_0 projections to Vulkan GPU */
+    BDNA_GPU_HYBRID = 2  /* hybrid scheduler: large projections/prefill/LM-head GPU, small ops CPU */
+} bdna_gpu_mode_t;
 
 typedef struct {
     int n_layers;
@@ -62,6 +76,8 @@ typedef struct {
     bdna_qkernel_mode_t kernel_mode; /* AUTO / SCALAR / AVX2_F32 / AVX2_I8 / VNNI */
     bdna_kv_type_t kv_type;          /* BDNA_KV_F32 or BDNA_KV_F16 */
     bdna_attn_mode_t attn_mode;      /* BDNA_ATTN_STANDARD or BDNA_ATTN_ONLINE */
+    bdna_gpu_mode_t gpu_mode;        /* BDNA_GPU_OFF / VULKAN / HYBRID (Helix 4.5) */
+    uint64_t gpu_min_work;           /* hybrid threshold rows*n_tok (0 -> default 65536) */
 } bdna_qwen3_load_opts_t;
 
 typedef struct {
@@ -128,6 +144,11 @@ const bdna_qwen3_config_t* bdna_qwen3_config(const bdna_qwen3_model_t* model);
 const bdna_qwen3_tokenizer_t* bdna_qwen3_tokenizer(const bdna_qwen3_model_t* model);
 void bdna_qwen3_mem_stats(const bdna_qwen3_model_t* model,
                           bdna_qwen3_mem_stats_t* stats);
+void bdna_qwen3_gpu_stats(const bdna_qwen3_model_t* model,
+                          int* out_active, const char** out_device,
+                          uint64_t* out_ops, double* out_dispatch_ms,
+                          double* out_xfer_ms, uint64_t* out_persist_bytes,
+                          uint64_t* out_cpu_ops);
 
 /* Inference */
 void bdna_qwen3_reset(bdna_qwen3_model_t* model);
@@ -143,6 +164,26 @@ bdna_status_t bdna_qwen3_prefill(bdna_qwen3_model_t* model,
 bdna_status_t bdna_qwen3_prefill_logits(bdna_qwen3_model_t* model,
                                         const int* token_ids, size_t count,
                                         float* out_logits_batch);
+
+/* Multi-sequence continuous batching API (Helix 4.3).
+ * Each sequence owns an independent, zero-on-free KV cache while sharing
+ * read-only model weights and p16 GEMM passes across all active sequences. */
+bdna_status_t bdna_qwen3_seq_create(bdna_qwen3_model_t* model,
+                                    uint64_t tenant_id, uint64_t req_id,
+                                    int max_ctx, bdna_qwen3_seq_t** out_seq);
+void bdna_qwen3_seq_destroy(bdna_qwen3_seq_t* seq);
+void bdna_qwen3_seq_reset(bdna_qwen3_seq_t* seq);
+int bdna_qwen3_seq_pos(const bdna_qwen3_seq_t* seq);
+uint64_t bdna_qwen3_seq_kv_bytes(const bdna_qwen3_seq_t* seq);
+int bdna_qwen3_model_batch_size(const bdna_qwen3_model_t* model);
+/* Runs one mixed prefill+decode iteration across multiple independent sequences.
+ * `out_logits_batch` must hold (count of items with want_logits != 0) * vocab_size
+ * floats, packed in ascending order of those items. */
+bdna_status_t bdna_qwen3_step_batch(bdna_qwen3_model_t* model,
+                                    const bdna_qwen3_batch_item_t* items,
+                                    size_t n_items,
+                                    float* out_logits_batch);
+
 int bdna_qwen3_sample(const float* logits, int vocab_size,
                       const bdna_qwen3_sample_opts_t* opts,
                       uint64_t* rng_state);

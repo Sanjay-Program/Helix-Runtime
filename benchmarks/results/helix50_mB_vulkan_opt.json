@@ -1,0 +1,10 @@
+{
+  "version": "4.5.0-alpha.1",
+  "model": "models/qwen3-0.6b/model.gguf",
+  "gen_steps": 12,
+  "modes": {
+    "cpu": {"load_ms":517.1,"pp_tps":147.23,"tg_tps":35.96,"ttft_ms":169.8,"rss_mib":453.6,"top1":785,"cos":1.000000,"gpu_ops":0,"cpu_ops":0},
+    "vulkan": {"load_ms":1518.1,"pp_tps":19.01,"tg_tps":2.69,"ttft_ms":1314.9,"rss_mib":840.9,"top1":785,"cos":0.997631,"max_err":1.8549,"gpu_ops":1576,"cpu_ops":0,"gpu_disp_ms":3732.2,"gpu_xfer_ms":42.9,"persist_bytes":390491136},
+    "hybrid": {"load_ms":938.3,"pp_tps":38.16,"tg_tps":32.86,"ttft_ms":655.2,"rss_mib":865.4,"top1":785,"cos":0.998195,"max_err":1.3229,"gpu_ops":56,"cpu_ops":1520,"gpu_disp_ms":514.9,"gpu_xfer_ms":6.7,"persist_bytes":390491136}
+  }
+}

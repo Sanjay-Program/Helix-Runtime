@@ -1,0 +1,248 @@
+#define _POSIX_C_SOURCE 200809L
+#include "bdna_qwen3.h"
+#include "bdna_qwen_quant.h"
+#include "../src/backend/backend.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#define CHECK(cond) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        return 1; \
+    } \
+} while (0)
+
+static double now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec * 1e-6;
+}
+
+static long rss_kib(void) {
+    FILE* f = fopen("/proc/self/status", "r");
+    if (!f) return 0;
+    char line[256]; long kb = 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, "VmRSS: %ld kB", &kb) == 1) break;
+    }
+    fclose(f);
+    return kb;
+}
+
+static double cosine(const float* a, const float* b, size_t n) {
+    double dot = 0.0, na = 0.0, nb = 0.0;
+    for (size_t i = 0; i < n; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+    return (na > 0.0 && nb > 0.0) ? dot / (sqrt(na) * sqrt(nb)) : 0.0;
+}
+
+static float max_err(const float* a, const float* b, size_t n) {
+    float mx = 0.0f;
+    for (size_t i = 0; i < n; i++) { float d = fabsf(a[i] - b[i]); if (d > mx) mx = d; }
+    return mx;
+}
+
+static int argmax(const float* v, int n) {
+    int bi = 0; float bv = v[0];
+    for (int i = 1; i < n; i++) if (v[i] > bv) { bv = v[i]; bi = i; }
+    return bi;
+}
+
+static int test_quant_kernels(helix_bk_ctx_t* vk) {
+    /* Verify Q4_K, Q6_K, Q8_0 SPIR-V shaders directly against CPU matvec reference! */
+    const uint32_t rows = 128, cols = 512, n_tok = 2;
+    float* x = (float*)malloc((size_t)n_tok * cols * sizeof(float));
+    float* yc = (float*)calloc((size_t)n_tok * rows, sizeof(float));
+    float* yv = (float*)calloc((size_t)n_tok * rows, sizeof(float));
+    CHECK(x && yc && yv);
+    for (size_t i = 0; i < (size_t)n_tok * cols; i++) x[i] = sinf((float)i * 0.031f) * 0.5f;
+
+    /* Synthesize deterministic valid Q4_K (144B), Q6_K (210B), Q8_0 (34B) rows */
+    struct { uint32_t type; const char* name; size_t blk_sz; size_t blk_bytes; } fmts[3] = {
+        { BDNA_GGML_TYPE_Q4_K, "Q4_K", 256, 144 },
+        { BDNA_GGML_TYPE_Q6_K, "Q6_K", 256, 210 },
+        { BDNA_GGML_TYPE_Q8_0, "Q8_0",  32,  34 },
+    };
+    bdna_ggml_quant_set_kernel_mode(BDNA_QKERNEL_SCALAR);
+    for (int fi = 0; fi < 3; fi++) {
+        size_t nb = cols / fmts[fi].blk_sz;
+        size_t wb = (size_t)rows * nb * fmts[fi].blk_bytes;
+        uint8_t* w = (uint8_t*)malloc(wb);
+        CHECK(w != NULL);
+        for (size_t i = 0; i < wb; i++) w[i] = (uint8_t)((i * 73u + 19u) & 0xFFu);
+        /* Set safe IEEE FP16 scales (0x2400 ~= 0.015625) so no NaN/Inf from random bytes */
+        uint16_t safe_d = bdna_ggml_fp32_to_fp16(0.02f);
+        uint16_t safe_m = bdna_ggml_fp32_to_fp16(0.01f);
+        for (size_t b = 0; b < (size_t)rows * nb; b++) {
+            uint8_t* bp = w + b * fmts[fi].blk_bytes;
+            if (fmts[fi].type == BDNA_GGML_TYPE_Q4_K) {
+                memcpy(bp, &safe_d, 2);
+                memcpy(bp + 2, &safe_m, 2);
+            } else if (fmts[fi].type == BDNA_GGML_TYPE_Q6_K) {
+                memcpy(bp + 208, &safe_d, 2);
+            } else {
+                memcpy(bp, &safe_d, 2);
+            }
+        }
+        for (uint32_t t = 0; t < n_tok; t++)
+            bdna_ggml_matvec_rows(fmts[fi].type, w, x + t * cols, yc + t * rows, 0, rows, cols);
+        CHECK(helix_vk_qmatmul(vk, fmts[fi].type, w, wb, x, yv, rows, cols, n_tok) == HELIX_OK);
+        double cos = cosine(yc, yv, (size_t)n_tok * rows);
+        float mx = max_err(yc, yv, (size_t)n_tok * rows);
+        printf("  [quant] %-4s (%ux%u x%u): cos=%.7f max_err=%.3e yc0=%.4f yv0=%.4f\n",
+               fmts[fi].name, rows, cols, n_tok, cos, mx, yc[0], yv[0]);
+        CHECK(cos > 0.99999);
+        CHECK(mx < 1e-3f);
+        free(w);
+    }
+    bdna_ggml_quant_set_kernel_mode(BDNA_QKERNEL_AUTO);
+    free(x); free(yc); free(yv);
+    return 0;
+}
+
+typedef struct {
+    double load_ms, prefill_ms, pp_tps, decode_ms, tg_tps, ttft_ms, rss_mib;
+    uint64_t gpu_ops, cpu_ops, persist_bytes;
+    double gpu_disp_ms, gpu_xfer_ms;
+    int top1;
+    double cos_vs_cpu;
+    float max_err_vs_cpu;
+    char text[256];
+} mode_res_t;
+
+static int run_model_mode(const char* path, bdna_gpu_mode_t gmode, const char* label,
+                          const float* ref_logits, float* out_logits, int* out_V,
+                          mode_res_t* out, int gen_steps) {
+    memset(out, 0, sizeof(*out));
+    bdna_qwen3_load_opts_t lo = {
+        .ctx_size = 512, .n_threads = 4, .batch_size = 32,
+        .kv_type = BDNA_KV_F16, .attn_mode = BDNA_ATTN_ONLINE,
+        .gpu_mode = gmode, .gpu_min_work = 65536ULL,
+    };
+    bdna_qwen3_model_t* m = NULL;
+    char err[256] = {0};
+    double tl0 = now_ms();
+    CHECK(bdna_qwen3_load(path, &lo, &m, err, sizeof(err)) == BDNA_OK);
+    out->load_ms = now_ms() - tl0;
+
+    const bdna_qwen3_config_t* cfg = bdna_qwen3_config(m);
+    const bdna_qwen3_tokenizer_t* tok = bdna_qwen3_tokenizer(m);
+    *out_V = cfg->vocab_size;
+
+    const char* prompt = "<|im_start|>user\nWhat is the capital of France? Answer in one short sentence.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+    int ids[128]; size_t n_p = 0;
+    CHECK(bdna_qwen3_tokenizer_encode(tok, prompt, 1, ids, 128, &n_p) == BDNA_OK);
+
+    const float* lg = NULL;
+    double tp0 = now_ms();
+    CHECK(bdna_qwen3_prefill(m, ids, n_p, &lg) == BDNA_OK);
+    out->prefill_ms = now_ms() - tp0;
+    out->ttft_ms = out->prefill_ms;
+    out->pp_tps = (double)n_p / (out->prefill_ms * 1e-3);
+    if (out_logits) memcpy(out_logits, lg, (size_t)cfg->vocab_size * sizeof(float));
+    out->top1 = argmax(lg, cfg->vocab_size);
+    if (ref_logits) {
+        out->cos_vs_cpu = cosine(ref_logits, lg, (size_t)cfg->vocab_size);
+        out->max_err_vs_cpu = max_err(ref_logits, lg, (size_t)cfg->vocab_size);
+    } else {
+        out->cos_vs_cpu = 1.0;
+    }
+
+    bdna_qwen3_sample_opts_t greedy = { .temperature = 0.0f };
+    size_t txo = 0;
+    double td0 = now_ms();
+    int done_toks = 0;
+    for (int s = 0; s < gen_steps; s++) {
+        int nid = bdna_qwen3_sample(lg, cfg->vocab_size, &greedy, NULL);
+        if (bdna_qwen3_tokenizer_is_special_stop(tok, nid)) break;
+        char piece[64]; size_t pl = 0;
+        if (bdna_qwen3_tokenizer_decode_piece(tok, nid, piece, sizeof(piece), &pl) == BDNA_OK && txo + pl + 1 < sizeof(out->text)) {
+            memcpy(out->text + txo, piece, pl); txo += pl; out->text[txo] = '\0';
+        }
+        done_toks++;
+        if (s + 1 < gen_steps) CHECK(bdna_qwen3_forward(m, nid, bdna_qwen3_pos(m), &lg) == BDNA_OK);
+    }
+    out->decode_ms = now_ms() - td0;
+    out->tg_tps = done_toks > 0 ? (double)done_toks / (out->decode_ms * 1e-3) : 0.0;
+    out->rss_mib = (double)rss_kib() / 1024.0;
+
+    int active = 0; const char* dev = "";
+    bdna_qwen3_gpu_stats(m, &active, &dev, &out->gpu_ops, &out->gpu_disp_ms,
+                         &out->gpu_xfer_ms, &out->persist_bytes, &out->cpu_ops);
+
+    printf("  [%-6s] dev='%s' active=%d load=%.0fms pp=%.2f tok/s (%.0fms) tg=%.2f tok/s (%d tok) "
+           "top1=%d cos=%.6f rss=%.1fMiB gpu_ops=%llu cpu_ops=%llu disp=%.1fms xfer=%.1fms persist=%.1fMiB\n",
+           label, dev, active, out->load_ms, out->pp_tps, out->prefill_ms, out->tg_tps, done_toks,
+           out->top1, out->cos_vs_cpu, out->rss_mib,
+           (unsigned long long)out->gpu_ops, (unsigned long long)out->cpu_ops,
+           out->gpu_disp_ms, out->gpu_xfer_ms, (double)out->persist_bytes / (1024.0 * 1024.0));
+    printf("           text=\"%s\"\n", out->text);
+
+    bdna_qwen3_destroy(m);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    const char* model_path = argc > 1 ? argv[1] : "models/qwen3-0.6b/model.gguf";
+    const char* json_out = argc > 2 ? argv[2] : "benchmarks/results/helix45_qwen3_gpu_vs_cpu.json";
+    int gen_steps = argc > 3 ? atoi(argv[3]) : 8;
+
+    helix_bk_ctx_t* vk = NULL;
+    char err[256] = {0};
+    if (helix_bk_open(HELIX_BK_VULKAN, &vk, err, sizeof(err)) != HELIX_OK) {
+        printf("test_vulkan_qwen3 SKIP (no Vulkan device: %s)\n", err);
+        return 0;
+    }
+    printf("=== Phase 2: Direct Quantized SPIR-V Kernel Parity (%s) ===\n", helix_bk_ctx_device_name(vk));
+    CHECK(test_quant_kernels(vk) == 0);
+    helix_bk_close(vk);
+
+    if (access(model_path, R_OK) != 0) {
+        printf("test_vulkan_qwen3 PARTIAL (quant kernels PASS; no model at %s)\n", model_path);
+        return 0;
+    }
+
+    printf("\n=== Phase 3-7: REAL End-to-End Qwen3 Inference (CPU vs Vulkan vs Hybrid) ===\n");
+    int V = 0;
+    mode_res_t r_cpu, r_vk, r_hyb;
+    /* Allocate big enough for Qwen3 vocab (151936) */
+    float* cpu_lg = (float*)calloc(262144, sizeof(float));
+    CHECK(cpu_lg != NULL);
+    CHECK(run_model_mode(model_path, BDNA_GPU_OFF,    "cpu",    NULL,   cpu_lg, &V, &r_cpu, gen_steps) == 0);
+    CHECK(run_model_mode(model_path, BDNA_GPU_VULKAN, "vulkan", cpu_lg, NULL,   &V, &r_vk,  gen_steps) == 0);
+    CHECK(run_model_mode(model_path, BDNA_GPU_HYBRID, "hybrid", cpu_lg, NULL,   &V, &r_hyb, gen_steps) == 0);
+    free(cpu_lg);
+
+    /* Assert real GPU execution occurred AND numerical parity holds! */
+    CHECK(r_vk.gpu_ops > 0);
+    CHECK(r_vk.persist_bytes > 0);
+    CHECK(r_vk.cos_vs_cpu > 0.99);
+    CHECK(r_hyb.gpu_ops > 0 && r_hyb.cpu_ops > 0);
+    CHECK(r_hyb.cos_vs_cpu > 0.99);
+
+    FILE* jf = fopen(json_out, "w");
+    if (jf) {
+        fprintf(jf,
+            "{\n  \"version\": \"4.5.0-alpha.1\",\n  \"model\": \"%s\",\n  \"gen_steps\": %d,\n"
+            "  \"modes\": {\n"
+            "    \"cpu\": {\"load_ms\":%.1f,\"pp_tps\":%.2f,\"tg_tps\":%.2f,\"ttft_ms\":%.1f,\"rss_mib\":%.1f,\"top1\":%d,\"cos\":%.6f,\"gpu_ops\":%llu,\"cpu_ops\":%llu},\n"
+            "    \"vulkan\": {\"load_ms\":%.1f,\"pp_tps\":%.2f,\"tg_tps\":%.2f,\"ttft_ms\":%.1f,\"rss_mib\":%.1f,\"top1\":%d,\"cos\":%.6f,\"max_err\":%.4f,\"gpu_ops\":%llu,\"cpu_ops\":%llu,\"gpu_disp_ms\":%.1f,\"gpu_xfer_ms\":%.1f,\"persist_bytes\":%llu},\n"
+            "    \"hybrid\": {\"load_ms\":%.1f,\"pp_tps\":%.2f,\"tg_tps\":%.2f,\"ttft_ms\":%.1f,\"rss_mib\":%.1f,\"top1\":%d,\"cos\":%.6f,\"max_err\":%.4f,\"gpu_ops\":%llu,\"cpu_ops\":%llu,\"gpu_disp_ms\":%.1f,\"gpu_xfer_ms\":%.1f,\"persist_bytes\":%llu}\n"
+            "  }\n}\n",
+            model_path, gen_steps,
+            r_cpu.load_ms, r_cpu.pp_tps, r_cpu.tg_tps, r_cpu.ttft_ms, r_cpu.rss_mib, r_cpu.top1, r_cpu.cos_vs_cpu,
+            (unsigned long long)r_cpu.gpu_ops, (unsigned long long)r_cpu.cpu_ops,
+            r_vk.load_ms, r_vk.pp_tps, r_vk.tg_tps, r_vk.ttft_ms, r_vk.rss_mib, r_vk.top1, r_vk.cos_vs_cpu, r_vk.max_err_vs_cpu,
+            (unsigned long long)r_vk.gpu_ops, (unsigned long long)r_vk.cpu_ops, r_vk.gpu_disp_ms, r_vk.gpu_xfer_ms, (unsigned long long)r_vk.persist_bytes,
+            r_hyb.load_ms, r_hyb.pp_tps, r_hyb.tg_tps, r_hyb.ttft_ms, r_hyb.rss_mib, r_hyb.top1, r_hyb.cos_vs_cpu, r_hyb.max_err_vs_cpu,
+            (unsigned long long)r_hyb.gpu_ops, (unsigned long long)r_hyb.cpu_ops, r_hyb.gpu_disp_ms, r_hyb.gpu_xfer_ms, (unsigned long long)r_hyb.persist_bytes);
+        fclose(jf);
+        printf("\nSAVED %s\n", json_out);
+    }
+    printf("test_vulkan_qwen3 PASS (REAL Qwen3 quantized Vulkan GPU + hybrid verified!)\n");
+    return 0;
+}

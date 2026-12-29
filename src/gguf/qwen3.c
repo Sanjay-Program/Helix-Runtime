@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "bdna_qwen3.h"
 #include "bdna_qwen_quant.h"
+#include "../backend/backend.h"
 
 #include <float.h>
 #include <math.h>
@@ -37,6 +38,13 @@ typedef struct {
     void* ffn_gate_p16;
     void* ffn_up_p16;
     void* ffn_down_p16;
+    helix_bk_buf_t* vk_q;
+    helix_bk_buf_t* vk_k;
+    helix_bk_buf_t* vk_v;
+    helix_bk_buf_t* vk_o;
+    helix_bk_buf_t* vk_gate;
+    helix_bk_buf_t* vk_up;
+    helix_bk_buf_t* vk_down;
 } qwen3_layer_t;
 
 typedef void (*pool_fn_t)(void* ctx, int wid, size_t i0, size_t i1);
@@ -95,6 +103,13 @@ struct bdna_qwen3_model {
     void* output_p16;
     uint64_t repack_bytes;
     qwen3_layer_t* layers;
+
+    /* Helix 4.5 Vulkan quantized GPU backend state (persistent weight buffers). */
+    bdna_gpu_mode_t gpu_mode;
+    uint64_t gpu_min_work;
+    helix_bk_ctx_t* vk_ctx;
+    helix_bk_buf_t* vk_output;
+    uint64_t gpu_cpu_fallback_ops;
 
     float* rope_cos;
     float* rope_sin;
@@ -391,9 +406,16 @@ static int use_q8k_for_tensor(const bdna_qwen3_model_t* m, uint32_t type) {
            type == BDNA_GGML_TYPE_Q6_K;
 }
 
-static void project_one(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
-                        const void* w_p16,
-                        const float* xf, const bdna_ggml_q8_k_t* xq, float* out) {
+static void project_one_vk(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
+                           const void* w_p16, helix_bk_buf_t* vk_w,
+                           const float* xf, const bdna_ggml_q8_k_t* xq, float* out) {
+    if (m->vk_ctx && vk_w && m->gpu_mode == BDNA_GPU_VULKAN) {
+        if (helix_vk_qmatmul_persist(m->vk_ctx, t->type, vk_w, xf, out,
+                                     (uint32_t)t->dims[1], (uint32_t)t->dims[0], 1u) == HELIX_OK) {
+            return;
+        }
+    }
+    if (m->vk_ctx) m->gpu_cpu_fallback_ops++;
     mat_job_t job = {
         .use_q8k = use_q8k_for_tensor(m, t->type) && xq != NULL,
         .type = t->type,
@@ -411,10 +433,21 @@ static void project_one(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
     pool_dispatch(m, &job);
 }
 
-static void project_batch(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
-                          const void* w_p16,
-                          const float* xf, const bdna_ggml_q8_k_t* xq,
-                          size_t n_tok, float* out) {
+static void project_batch_vk(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
+                             const void* w_p16, helix_bk_buf_t* vk_w,
+                             const float* xf, const bdna_ggml_q8_k_t* xq,
+                             size_t n_tok, float* out) {
+    uint64_t work = (uint64_t)t->dims[1] * (uint64_t)n_tok;
+    int use_gpu = m->vk_ctx && vk_w &&
+                  (m->gpu_mode == BDNA_GPU_VULKAN ||
+                   (m->gpu_mode == BDNA_GPU_HYBRID && work >= m->gpu_min_work));
+    if (use_gpu) {
+        if (helix_vk_qmatmul_persist(m->vk_ctx, t->type, vk_w, xf, out,
+                                     (uint32_t)t->dims[1], (uint32_t)t->dims[0], (uint32_t)n_tok) == HELIX_OK) {
+            return;
+        }
+    }
+    if (m->vk_ctx) m->gpu_cpu_fallback_ops++;
     mat_job_t job = {
         .use_q8k = use_q8k_for_tensor(m, t->type) && xq != NULL,
         .type = t->type,
@@ -867,13 +900,13 @@ bdna_status_t bdna_qwen3_estimate_memory(const bdna_gguf_t* gguf,
     return BDNA_OK;
 }
 
-static void kv_store(bdna_qwen3_model_t* m, int layer, int pos,
-                     const float* k_vec, const float* v_vec) {
-    const bdna_qwen3_config_t* c = &m->cfg;
-    size_t base = ((size_t)layer * (size_t)m->kv_cap + (size_t)pos) * (size_t)c->kv_dim;
+static void kv_store_buf(const bdna_qwen3_config_t* c, void* k_cache, void* v_cache,
+                         int kv_cap, int layer, int pos,
+                         const float* k_vec, const float* v_vec) {
+    size_t base = ((size_t)layer * (size_t)kv_cap + (size_t)pos) * (size_t)c->kv_dim;
     if (c->kv_type == BDNA_KV_F16) {
-        uint16_t* kd = (uint16_t*)m->k_cache + base;
-        uint16_t* vd = (uint16_t*)m->v_cache + base;
+        uint16_t* kd = (uint16_t*)k_cache + base;
+        uint16_t* vd = (uint16_t*)v_cache + base;
 #if defined(BDNA_Q3_HAS_X86)
         if ((bdna_detect_simd() & (BDNA_SIMD_AVX2 | BDNA_SIMD_FMA | BDNA_SIMD_AVX512F))
             == (BDNA_SIMD_AVX2 | BDNA_SIMD_FMA | BDNA_SIMD_AVX512F)) {
@@ -886,9 +919,14 @@ static void kv_store(bdna_qwen3_model_t* m, int layer, int pos,
             vd[i] = bdna_ggml_fp32_to_fp16(v_vec[i]);
         }
     } else {
-        memcpy((float*)m->k_cache + base, k_vec, (size_t)c->kv_dim * sizeof(float));
-        memcpy((float*)m->v_cache + base, v_vec, (size_t)c->kv_dim * sizeof(float));
+        memcpy((float*)k_cache + base, k_vec, (size_t)c->kv_dim * sizeof(float));
+        memcpy((float*)v_cache + base, v_vec, (size_t)c->kv_dim * sizeof(float));
     }
+}
+
+static void kv_store(bdna_qwen3_model_t* m, int layer, int pos,
+                     const float* k_vec, const float* v_vec) {
+    kv_store_buf(&m->cfg, m->k_cache, m->v_cache, m->kv_cap, layer, pos, k_vec, v_vec);
 }
 
 #if defined(BDNA_Q3_HAS_X86)
@@ -922,12 +960,14 @@ static void axpy_f16_f16c(float* o, const uint16_t* v, float a, int n) {
 }
 #endif
 
-static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos,
-                              const float* q_vec, float* out_vec, int h0, int h1) {
+static void attend_head_range_buf(bdna_qwen3_model_t* m, int wid,
+                                  const void* k_cache, const void* v_cache, int kv_cap,
+                                  int layer, int pos,
+                                  const float* q_vec, float* out_vec, int h0, int h1) {
     const bdna_qwen3_config_t* c = &m->cfg;
     int kv_mul = c->n_heads / c->n_kv_heads;
     float attn_scale = 1.0f / sqrtf((float)c->head_dim);
-    size_t layer_off = (size_t)layer * (size_t)m->kv_cap * (size_t)c->kv_dim;
+    size_t layer_off = (size_t)layer * (size_t)kv_cap * (size_t)c->kv_dim;
     float* att_base = m->att + (size_t)wid * (size_t)c->n_heads * (size_t)c->active_context_length;
 #if defined(BDNA_Q3_HAS_X86)
     int use_f16c = ((bdna_detect_simd() & (BDNA_SIMD_AVX2 | BDNA_SIMD_FMA | BDNA_SIMD_AVX512F))
@@ -950,7 +990,7 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
                 int n_tile = (pos + 1 - t0) < TILE ? (pos + 1 - t0) : TILE;
                 float m_tile = -FLT_MAX;
                 if (c->kv_type == BDNA_KV_F16) {
-                    const uint16_t* kl = (const uint16_t*)m->k_cache + layer_off;
+                    const uint16_t* kl = (const uint16_t*)k_cache + layer_off;
 #if defined(BDNA_Q3_HAS_X86)
                     if (use_f16c) {
                         for (int j = 0; j < n_tile; j++) {
@@ -966,7 +1006,7 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
                         s *= attn_scale; scores[j] = s; if (s > m_tile) m_tile = s;
                     }
                 } else {
-                    const float* kl = (const float*)m->k_cache + layer_off;
+                    const float* kl = (const float*)k_cache + layer_off;
                     for (int j = 0; j < n_tile; j++) {
                         const float* kh = kl + (size_t)(t0 + j) * c->kv_dim + (size_t)kvh * c->head_dim;
                         float s = 0.0f;
@@ -985,7 +1025,7 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
                     scores[j] = p; l_run += p;
                 }
                 if (c->kv_type == BDNA_KV_F16) {
-                    const uint16_t* vl = (const uint16_t*)m->v_cache + layer_off;
+                    const uint16_t* vl = (const uint16_t*)v_cache + layer_off;
 #if defined(BDNA_Q3_HAS_X86)
                     if (use_f16c) {
                         for (int j = 0; j < n_tile; j++)
@@ -998,7 +1038,7 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
                         for (int d = 0; d < c->head_dim; d++) oh[d] += a * bdna_ggml_fp16_to_fp32(vh[d]);
                     }
                 } else {
-                    const float* vl = (const float*)m->v_cache + layer_off;
+                    const float* vl = (const float*)v_cache + layer_off;
                     for (int j = 0; j < n_tile; j++) {
                         const float* vh = vl + (size_t)(t0 + j) * c->kv_dim + (size_t)kvh * c->head_dim;
                         float a = scores[j];
@@ -1015,7 +1055,7 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
         float* att_h = att_base + (size_t)h * (size_t)c->active_context_length;
         float max_s = -FLT_MAX;
         if (c->kv_type == BDNA_KV_F16) {
-            const uint16_t* kl = (const uint16_t*)m->k_cache + layer_off;
+            const uint16_t* kl = (const uint16_t*)k_cache + layer_off;
 #if defined(BDNA_Q3_HAS_X86)
             if (use_f16c) {
                 for (int t = 0; t <= pos; t++) {
@@ -1031,7 +1071,7 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
                 s *= attn_scale; att_h[t] = s; if (s > max_s) max_s = s;
             }
         } else {
-            const float* kl = (const float*)m->k_cache + layer_off;
+            const float* kl = (const float*)k_cache + layer_off;
             for (int t = 0; t <= pos; t++) {
                 const float* kh = kl + (size_t)t * c->kv_dim + (size_t)kvh * c->head_dim;
                 float s = 0.0f;
@@ -1051,7 +1091,7 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
         }
         memset(oh, 0, (size_t)c->head_dim * sizeof(float));
         if (c->kv_type == BDNA_KV_F16) {
-            const uint16_t* vl = (const uint16_t*)m->v_cache + layer_off;
+            const uint16_t* vl = (const uint16_t*)v_cache + layer_off;
 #if defined(BDNA_Q3_HAS_X86)
             if (use_f16c) {
                 for (int t = 0; t <= pos; t++)
@@ -1064,7 +1104,7 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
                 for (int d = 0; d < c->head_dim; d++) oh[d] += a * bdna_ggml_fp16_to_fp32(vh[d]);
             }
         } else {
-            const float* vl = (const float*)m->v_cache + layer_off;
+            const float* vl = (const float*)v_cache + layer_off;
             for (int t = 0; t <= pos; t++) {
                 const float* vh = vl + (size_t)t * c->kv_dim + (size_t)kvh * c->head_dim;
                 float a = att_h[t];
@@ -1072,6 +1112,11 @@ static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos
             }
         }
     }
+}
+
+static void attend_head_range(bdna_qwen3_model_t* m, int wid, int layer, int pos,
+                              const float* q_vec, float* out_vec, int h0, int h1) {
+    attend_head_range_buf(m, wid, m->k_cache, m->v_cache, m->kv_cap, layer, pos, q_vec, out_vec, h0, h1);
 }
 
 typedef struct {
@@ -1272,6 +1317,8 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
     m->kernel_mode = active_mode;
     m->attn_mode = lo.attn_mode;
     m->batch_size = lo.batch_size;
+    m->gpu_mode = lo.gpu_mode;
+    m->gpu_min_work = lo.gpu_min_work > 0 ? lo.gpu_min_work : 65536ULL;
     m->kv_cap = init_kv_cap;
     m->mem.kv_cache_bytes = kv_bytes;
     m->mem.kv_allocated_bytes = kv_init_bytes;
@@ -1431,6 +1478,64 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
         }
     }
 #endif
+    /* Helix 4.5: Upload persistent quantized Q4_K/Q6_K/Q8_0 weights to Vulkan GPU.
+     * On failure or OOM, cleanly releases partial state and falls back to CPU p16. */
+    if (m->gpu_mode != BDNA_GPU_OFF) {
+        char vk_err[256] = {0};
+        if (helix_bk_open(HELIX_BK_VULKAN, &m->vk_ctx, vk_err, sizeof(vk_err)) == HELIX_OK) {
+            size_t max_in = (size_t)(cfg.hidden_size > cfg.q_dim ? cfg.hidden_size : cfg.q_dim);
+            if ((size_t)cfg.intermediate_size > max_in) max_in = (size_t)cfg.intermediate_size;
+            size_t max_out = max_in > (size_t)cfg.vocab_size ? max_in : (size_t)cfg.vocab_size;
+            size_t B_sz = (size_t)m->batch_size;
+            uint64_t avail_vk = bdna_os_mem_available_bytes();
+            int ok_vk = (avail_vk == 0 || avail_vk > g->file_size + 256ULL * 1024ULL * 1024ULL);
+            if (ok_vk && helix_vk_alloc_scratch(m->vk_ctx, B_sz * max_in * sizeof(float),
+                                                B_sz * max_out * sizeof(float)) == HELIX_OK) {
+                for (int l = 0; l < cfg.n_layers && ok_vk; l++) {
+                    qwen3_layer_t* ly = &m->layers[l];
+                    const bdna_gguf_tensor_t* ts[7] = {
+                        ly->attn_q, ly->attn_k, ly->attn_v, ly->attn_output,
+                        ly->ffn_gate, ly->ffn_up, ly->ffn_down
+                    };
+                    helix_bk_buf_t** dst[7] = {
+                        &ly->vk_q, &ly->vk_k, &ly->vk_v, &ly->vk_o,
+                        &ly->vk_gate, &ly->vk_up, &ly->vk_down
+                    };
+                    for (int k = 0; k < 7; k++) {
+                        if (helix_vk_quant_supported(ts[k]->type)) {
+                            if (helix_vk_upload_persist(m->vk_ctx, ts[k]->data, (size_t)ts[k]->byte_size, dst[k]) != HELIX_OK) {
+                                ok_vk = 0; break;
+                            }
+                        }
+                    }
+                }
+                if (ok_vk && helix_vk_quant_supported(m->output_weight->type)) {
+                    if (helix_vk_upload_persist(m->vk_ctx, m->output_weight->data,
+                                                (size_t)m->output_weight->byte_size, &m->vk_output) != HELIX_OK) {
+                        ok_vk = 0;
+                    }
+                }
+            } else {
+                ok_vk = 0;
+            }
+            if (!ok_vk) {
+                for (int l = 0; l < cfg.n_layers; l++) {
+                    helix_bk_free(m->vk_ctx, m->layers[l].vk_q); m->layers[l].vk_q = NULL;
+                    helix_bk_free(m->vk_ctx, m->layers[l].vk_k); m->layers[l].vk_k = NULL;
+                    helix_bk_free(m->vk_ctx, m->layers[l].vk_v); m->layers[l].vk_v = NULL;
+                    helix_bk_free(m->vk_ctx, m->layers[l].vk_o); m->layers[l].vk_o = NULL;
+                    helix_bk_free(m->vk_ctx, m->layers[l].vk_gate); m->layers[l].vk_gate = NULL;
+                    helix_bk_free(m->vk_ctx, m->layers[l].vk_up); m->layers[l].vk_up = NULL;
+                    helix_bk_free(m->vk_ctx, m->layers[l].vk_down); m->layers[l].vk_down = NULL;
+                }
+                helix_bk_free(m->vk_ctx, m->vk_output); m->vk_output = NULL;
+                helix_bk_close(m->vk_ctx); m->vk_ctx = NULL;
+                fprintf(stderr, "[vulkan] insufficient RAM or upload error; falling back cleanly to CPU\n");
+            }
+        } else {
+            fprintf(stderr, "[vulkan] %s; falling back cleanly to CPU\n", vk_err[0] ? vk_err : "unavailable");
+        }
+    }
     *out = m;
     return BDNA_OK;
 }
@@ -1447,6 +1552,22 @@ void bdna_qwen3_destroy(bdna_qwen3_model_t* m) {
                 m->prof_norm, m->prof_attn, m->prof_silu);
     }
     pool_destroy(&m->pool);
+    if (m->vk_ctx) {
+        if (m->layers) {
+            for (int l = 0; l < m->cfg.n_layers; l++) {
+                helix_bk_free(m->vk_ctx, m->layers[l].vk_q);
+                helix_bk_free(m->vk_ctx, m->layers[l].vk_k);
+                helix_bk_free(m->vk_ctx, m->layers[l].vk_v);
+                helix_bk_free(m->vk_ctx, m->layers[l].vk_o);
+                helix_bk_free(m->vk_ctx, m->layers[l].vk_gate);
+                helix_bk_free(m->vk_ctx, m->layers[l].vk_up);
+                helix_bk_free(m->vk_ctx, m->layers[l].vk_down);
+            }
+        }
+        helix_bk_free(m->vk_ctx, m->vk_output);
+        helix_bk_close(m->vk_ctx);
+        m->vk_ctx = NULL;
+    }
     if (m->layers) {
         for (int l = 0; l < m->cfg.n_layers; l++) {
             free(m->layers[l].attn_q_p16);
@@ -1477,6 +1598,23 @@ void bdna_qwen3_destroy(bdna_qwen3_model_t* m) {
 const bdna_qwen3_config_t* bdna_qwen3_config(const bdna_qwen3_model_t* m) { return m ? &m->cfg : NULL; }
 const bdna_qwen3_tokenizer_t* bdna_qwen3_tokenizer(const bdna_qwen3_model_t* m) { return m ? m->tok : NULL; }
 void bdna_qwen3_mem_stats(const bdna_qwen3_model_t* m, bdna_qwen3_mem_stats_t* s) { if (m && s) *s = m->mem; }
+void bdna_qwen3_gpu_stats(const bdna_qwen3_model_t* m,
+                          int* out_active, const char** out_device,
+                          uint64_t* out_ops, double* out_dispatch_ms,
+                          double* out_xfer_ms, uint64_t* out_persist_bytes,
+                          uint64_t* out_cpu_ops) {
+    if (!m) return;
+    if (out_active) *out_active = (m->vk_ctx != NULL);
+    if (out_device) *out_device = m->vk_ctx ? helix_bk_ctx_device_name(m->vk_ctx) : "cpu";
+    if (out_cpu_ops) *out_cpu_ops = m->gpu_cpu_fallback_ops;
+    if (m->vk_ctx) helix_vk_perf_stats(m->vk_ctx, out_ops, out_dispatch_ms, out_xfer_ms, out_persist_bytes);
+    else {
+        if (out_ops) *out_ops = 0;
+        if (out_dispatch_ms) *out_dispatch_ms = 0.0;
+        if (out_xfer_ms) *out_xfer_ms = 0.0;
+        if (out_persist_bytes) *out_persist_bytes = 0;
+    }
+}
 void bdna_qwen3_reset(bdna_qwen3_model_t* m) { if (m) m->cur_pos = 0; }
 int bdna_qwen3_pos(const bdna_qwen3_model_t* m) { return m ? m->cur_pos : 0; }
 void bdna_qwen3_set_pos(bdna_qwen3_model_t* m, int pos) {
@@ -1521,9 +1659,9 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
             xq_h = m->q8k_hidden;
         }
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
-        project_one(m, ly->attn_q, ly->attn_q_p16, m->xb, xq_h, m->q);
-        project_one(m, ly->attn_k, ly->attn_k_p16, m->xb, xq_h, m->k);
-        project_one(m, ly->attn_v, ly->attn_v_p16, m->xb, xq_h, m->v);
+        project_one_vk(m, ly->attn_q, ly->attn_q_p16, ly->vk_q, m->xb, xq_h, m->q);
+        project_one_vk(m, ly->attn_k, ly->attn_k_p16, ly->vk_k, m->xb, xq_h, m->k);
+        project_one_vk(m, ly->attn_v, ly->attn_v_p16, ly->vk_v, m->xb, xq_h, m->v);
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_qkv += tp1 - tp0; tp0 = tp1; }
 
         if (c->has_qk_norm && ly->attn_q_norm && ly->attn_k_norm) {
@@ -1544,7 +1682,7 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
             xq_q = m->q8k_q;
         }
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_attn += tp1 - tp0; tp0 = tp1; }
-        project_one(m, ly->attn_output, ly->attn_output_p16, m->xb2, xq_q, m->xb);
+        project_one_vk(m, ly->attn_output, ly->attn_output_p16, ly->vk_o, m->xb2, xq_q, m->xb);
         for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_o += tp1 - tp0; tp0 = tp1; }
 
@@ -1555,8 +1693,8 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
             xq_h = m->q8k_hidden;
         }
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
-        project_one(m, ly->ffn_gate, ly->ffn_gate_p16, m->xb, xq_h, m->hb);
-        project_one(m, ly->ffn_up,   ly->ffn_up_p16,   m->xb, xq_h, m->hb2);
+        project_one_vk(m, ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->xb, xq_h, m->hb);
+        project_one_vk(m, ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->xb, xq_h, m->hb2);
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
         silu_mul_row(m->hb, m->hb2, c->intermediate_size);
 
@@ -1566,7 +1704,7 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
             xq_f = m->q8k_ffn;
         }
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_silu += tp1 - tp0; tp0 = tp1; }
-        project_one(m, ly->ffn_down, ly->ffn_down_p16, m->hb, xq_f, m->xb);
+        project_one_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->hb, xq_f, m->xb);
         for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
         if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
     }
@@ -1578,7 +1716,7 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
         bdna_ggml_quantize_row_q8_k(m->xb, m->q8k_hidden, (size_t)c->hidden_size);
         xq_out = m->q8k_hidden;
     }
-    project_one(m, m->output_weight, m->output_p16, m->xb, xq_out, m->logits);
+    project_one_vk(m, m->output_weight, m->output_p16, m->vk_output, m->xb, xq_out, m->logits);
     if (m->prof_on) { m->prof_head += prof_now_ms() - th0; }
 
     m->cur_pos = pos + 1;
@@ -1636,9 +1774,9 @@ static bdna_status_t prefill_impl(bdna_qwen3_model_t* m,
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
 
             /* Batched Q, K, V projections (each weight read ONCE per chunk!) */
-            project_batch(m, ly->attn_q, ly->attn_q_p16, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_q);
-            project_batch(m, ly->attn_k, ly->attn_k_p16, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_k);
-            project_batch(m, ly->attn_v, ly->attn_v_p16, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_v);
+            project_batch_vk(m, ly->attn_q, ly->attn_q_p16, ly->vk_q, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_q);
+            project_batch_vk(m, ly->attn_k, ly->attn_k_p16, ly->vk_k, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_k);
+            project_batch_vk(m, ly->attn_v, ly->attn_v_p16, ly->vk_v, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_v);
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_qkv += tp1 - tp0; tp0 = tp1; }
 
             /* Per-token Q/K norm, RoPE, KV-cache store (barrier), then parallel causal attention + Q8_K */
@@ -1647,7 +1785,7 @@ static bdna_status_t prefill_impl(bdna_qwen3_model_t* m,
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_attn += tp1 - tp0; tp0 = tp1; }
 
             /* Batched output projection + residual */
-            project_batch(m, ly->attn_output, ly->attn_output_p16, m->b_xb2, can_q8_q ? m->b_q8k_q : NULL, chunk, m->b_xb);
+            project_batch_vk(m, ly->attn_output, ly->attn_output_p16, ly->vk_o, m->b_xb2, can_q8_q ? m->b_q8k_q : NULL, chunk, m->b_xb);
             size_t total_h = chunk * (size_t)c->hidden_size;
             for (size_t i = 0; i < total_h; i++) m->b_x[i] += m->b_xb[i];
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_o += tp1 - tp0; tp0 = tp1; }
@@ -1658,14 +1796,14 @@ static bdna_status_t prefill_impl(bdna_qwen3_model_t* m,
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
 
             /* Batched gate & up projections */
-            project_batch(m, ly->ffn_gate, ly->ffn_gate_p16, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_hb);
-            project_batch(m, ly->ffn_up,   ly->ffn_up_p16,   m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_hb2);
+            project_batch_vk(m, ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_hb);
+            project_batch_vk(m, ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_hb2);
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
             pool_for(m, chunk, pf_silu_q8_task, &pc);
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_silu += tp1 - tp0; tp0 = tp1; }
 
             /* Batched down projection + residual */
-            project_batch(m, ly->ffn_down, ly->ffn_down_p16, m->b_hb, can_q8_f ? m->b_q8k_ffn : NULL, chunk, m->b_xb);
+            project_batch_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->b_hb, can_q8_f ? m->b_q8k_ffn : NULL, chunk, m->b_xb);
             for (size_t i = 0; i < total_h; i++) m->b_x[i] += m->b_xb[i];
             if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
         }
@@ -1681,9 +1819,9 @@ static bdna_status_t prefill_impl(bdna_qwen3_model_t* m,
                 if (can_q8_h)
                     bdna_ggml_quantize_row_q8_k(xbt, m->b_q8k_hidden + t * hb_blks, (size_t)c->hidden_size);
             }
-            project_batch(m, m->output_weight, m->output_p16, m->b_xb,
-                          can_q8_h ? m->b_q8k_hidden : NULL, chunk,
-                          out_logits_batch + offset * (size_t)c->vocab_size);
+            project_batch_vk(m, m->output_weight, m->output_p16, m->vk_output, m->b_xb,
+                             can_q8_h ? m->b_q8k_hidden : NULL, chunk,
+                             out_logits_batch + offset * (size_t)c->vocab_size);
             m->cur_pos += (int)chunk;
             offset += chunk;
             if (offset == count && out_logits) {
@@ -1701,7 +1839,7 @@ static bdna_status_t prefill_impl(bdna_qwen3_model_t* m,
                     bdna_ggml_quantize_row_q8_k(m->xb, m->q8k_hidden, (size_t)c->hidden_size);
                     xq_out = m->q8k_hidden;
                 }
-                project_one(m, m->output_weight, m->output_p16, m->xb, xq_out, m->logits);
+                project_one_vk(m, m->output_weight, m->output_p16, m->vk_output, m->xb, xq_out, m->logits);
             }
         }
     }
@@ -1721,6 +1859,280 @@ bdna_status_t bdna_qwen3_prefill_logits(bdna_qwen3_model_t* m,
                                         float* out_logits_batch) {
     if (!out_logits_batch) return BDNA_ERR_INVALID;
     return prefill_impl(m, token_ids, count, NULL, out_logits_batch);
+}
+
+/* --------------------------------------------------------------------------
+ * Helix 4.3: Sequence-Aware Multi-Sequence Continuous Batching Engine
+ * -------------------------------------------------------------------------- */
+struct bdna_qwen3_seq {
+    bdna_qwen3_model_t* model;
+    uint64_t tenant_id;
+    uint64_t req_id;
+    void* k_cache;
+    void* v_cache;
+    int kv_cap;
+    int cur_pos;
+    int max_ctx;
+    uint64_t alloc_bytes;
+};
+
+static bdna_status_t ensure_seq_kv_cap(bdna_qwen3_seq_t* seq, int needed_tokens) {
+    const bdna_qwen3_config_t* c = &seq->model->cfg;
+    if (needed_tokens <= seq->kv_cap) return BDNA_OK;
+    if (needed_tokens > seq->max_ctx) return BDNA_ERR_INVALID;
+    int new_cap = seq->kv_cap > 0 ? seq->kv_cap : 256;
+    while (new_cap < needed_tokens) {
+        if (new_cap >= seq->max_ctx / 2) { new_cap = seq->max_ctx; break; }
+        new_cap *= 2;
+    }
+    if (new_cap > seq->max_ctx) new_cap = seq->max_ctx;
+
+    size_t elem = (c->kv_type == BDNA_KV_F16) ? sizeof(uint16_t) : sizeof(float);
+    size_t per_tok_bytes = (size_t)c->kv_dim * elem;
+    size_t new_layer_bytes = (size_t)new_cap * per_tok_bytes;
+    size_t old_layer_bytes = (size_t)seq->kv_cap * per_tok_bytes;
+    size_t copy_bytes = (size_t)(seq->cur_pos < seq->kv_cap ? seq->cur_pos : seq->kv_cap) * per_tok_bytes;
+
+    void* nk = calloc((size_t)c->n_layers * (size_t)new_cap * (size_t)c->kv_dim, elem);
+    void* nv = calloc((size_t)c->n_layers * (size_t)new_cap * (size_t)c->kv_dim, elem);
+    if (!nk || !nv) { free(nk); free(nv); return BDNA_ERR_NOMEM; }
+
+    for (int l = 0; l < c->n_layers; l++) {
+        if (copy_bytes > 0) {
+            memcpy((uint8_t*)nk + (size_t)l * new_layer_bytes,
+                   (const uint8_t*)seq->k_cache + (size_t)l * old_layer_bytes, copy_bytes);
+            memcpy((uint8_t*)nv + (size_t)l * new_layer_bytes,
+                   (const uint8_t*)seq->v_cache + (size_t)l * old_layer_bytes, copy_bytes);
+        }
+    }
+    if (seq->k_cache) { memset(seq->k_cache, 0, (size_t)c->n_layers * old_layer_bytes); free(seq->k_cache); }
+    if (seq->v_cache) { memset(seq->v_cache, 0, (size_t)c->n_layers * old_layer_bytes); free(seq->v_cache); }
+    seq->k_cache = nk;
+    seq->v_cache = nv;
+    seq->kv_cap = new_cap;
+    seq->alloc_bytes = calc_kv_bytes(c, new_cap);
+    return BDNA_OK;
+}
+
+bdna_status_t bdna_qwen3_seq_create(bdna_qwen3_model_t* m,
+                                    uint64_t tenant_id, uint64_t req_id,
+                                    int max_ctx, bdna_qwen3_seq_t** out_seq) {
+    if (!m || !out_seq) return BDNA_ERR_INVALID;
+    *out_seq = NULL;
+    const bdna_qwen3_config_t* c = &m->cfg;
+    if (max_ctx <= 0 || max_ctx > c->active_context_length) max_ctx = c->active_context_length;
+    int init_cap = max_ctx < 256 ? max_ctx : 256;
+    size_t elem = (c->kv_type == BDNA_KV_F16) ? sizeof(uint16_t) : sizeof(float);
+
+    bdna_qwen3_seq_t* seq = (bdna_qwen3_seq_t*)calloc(1, sizeof(*seq));
+    if (!seq) return BDNA_ERR_NOMEM;
+    seq->model = m;
+    seq->tenant_id = tenant_id;
+    seq->req_id = req_id;
+    seq->max_ctx = max_ctx;
+    seq->kv_cap = init_cap;
+    seq->k_cache = calloc((size_t)c->n_layers * (size_t)init_cap * (size_t)c->kv_dim, elem);
+    seq->v_cache = calloc((size_t)c->n_layers * (size_t)init_cap * (size_t)c->kv_dim, elem);
+    if (!seq->k_cache || !seq->v_cache) {
+        free(seq->k_cache); free(seq->v_cache); free(seq);
+        return BDNA_ERR_NOMEM;
+    }
+    seq->alloc_bytes = calc_kv_bytes(c, init_cap);
+    *out_seq = seq;
+    return BDNA_OK;
+}
+
+void bdna_qwen3_seq_destroy(bdna_qwen3_seq_t* seq) {
+    if (!seq) return;
+    if (seq->model) {
+        const bdna_qwen3_config_t* c = &seq->model->cfg;
+        size_t elem = (c->kv_type == BDNA_KV_F16) ? sizeof(uint16_t) : sizeof(float);
+        size_t bytes = (size_t)c->n_layers * (size_t)seq->kv_cap * (size_t)c->kv_dim * elem;
+        /* Explicitly zero KV buffers on free to guarantee zero cross-request leakage. */
+        if (seq->k_cache) { memset(seq->k_cache, 0, bytes); free(seq->k_cache); }
+        if (seq->v_cache) { memset(seq->v_cache, 0, bytes); free(seq->v_cache); }
+    } else {
+        free(seq->k_cache);
+        free(seq->v_cache);
+    }
+    memset(seq, 0, sizeof(*seq));
+    free(seq);
+}
+
+void bdna_qwen3_seq_reset(bdna_qwen3_seq_t* seq) {
+    if (!seq || !seq->model) return;
+    const bdna_qwen3_config_t* c = &seq->model->cfg;
+    size_t elem = (c->kv_type == BDNA_KV_F16) ? sizeof(uint16_t) : sizeof(float);
+    size_t bytes = (size_t)c->n_layers * (size_t)seq->kv_cap * (size_t)c->kv_dim * elem;
+    if (seq->k_cache) memset(seq->k_cache, 0, bytes);
+    if (seq->v_cache) memset(seq->v_cache, 0, bytes);
+    seq->cur_pos = 0;
+}
+
+int bdna_qwen3_seq_pos(const bdna_qwen3_seq_t* seq) { return seq ? seq->cur_pos : 0; }
+uint64_t bdna_qwen3_seq_kv_bytes(const bdna_qwen3_seq_t* seq) { return seq ? seq->alloc_bytes : 0ULL; }
+int bdna_qwen3_model_batch_size(const bdna_qwen3_model_t* m) { return m ? m->batch_size : 0; }
+
+typedef struct {
+    bdna_qwen3_model_t* m;
+    const qwen3_layer_t* ly;
+    const bdna_qwen3_batch_item_t* items;
+    size_t n_tok;
+    int layer;
+    int can_q8_q;
+} seq_batch_ctx_t;
+
+static void seq_qk_rope_kv_task(void* arg, int wid, size_t i0, size_t i1) {
+    (void)wid;
+    seq_batch_ctx_t* sc = (seq_batch_ctx_t*)arg;
+    bdna_qwen3_model_t* m = sc->m;
+    const bdna_qwen3_config_t* c = &m->cfg;
+    const qwen3_layer_t* ly = sc->ly;
+    int half = c->head_dim / 2;
+    for (size_t t = i0; t < i1; t++) {
+        const bdna_qwen3_batch_item_t* it = &sc->items[t];
+        int pos = it->pos;
+        float* qt = m->b_q + t * (size_t)c->q_dim;
+        float* kt = m->b_k + t * (size_t)c->kv_dim;
+        float* vt = m->b_v + t * (size_t)c->kv_dim;
+        if (c->has_qk_norm && ly->attn_q_norm && ly->attn_k_norm) {
+            for (int h = 0; h < c->n_heads; h++)
+                rmsnorm_inplace(qt + (size_t)h * c->head_dim, (const float*)ly->attn_q_norm->data, c->head_dim, c->rms_norm_eps);
+            for (int h = 0; h < c->n_kv_heads; h++)
+                rmsnorm_inplace(kt + (size_t)h * c->head_dim, (const float*)ly->attn_k_norm->data, c->head_dim, c->rms_norm_eps);
+        }
+        apply_rope_neox(qt, c->n_heads, c->head_dim, m->rope_cos + (size_t)pos * half, m->rope_sin + (size_t)pos * half);
+        apply_rope_neox(kt, c->n_kv_heads, c->head_dim, m->rope_cos + (size_t)pos * half, m->rope_sin + (size_t)pos * half);
+        kv_store_buf(c, it->seq->k_cache, it->seq->v_cache, it->seq->kv_cap, sc->layer, pos, kt, vt);
+    }
+}
+
+static void seq_attn_q8_task(void* arg, int wid, size_t i0, size_t i1) {
+    (void)i0; (void)i1;
+    seq_batch_ctx_t* sc = (seq_batch_ctx_t*)arg;
+    bdna_qwen3_model_t* m = sc->m;
+    const bdna_qwen3_config_t* c = &m->cfg;
+    size_t qb_blks = (size_t)c->q_dim / BDNA_GGML_QK_K;
+    size_t n_thr = (size_t)(m->pool.n_threads > 0 ? m->pool.n_threads : 1);
+    if (n_thr <= 1 || sc->n_tok < 4) {
+        for (size_t t = 0; t < sc->n_tok; t++) {
+            const bdna_qwen3_batch_item_t* it = &sc->items[t];
+            float* qt = m->b_q + t * (size_t)c->q_dim;
+            float* ot = m->b_xb2 + t * (size_t)c->q_dim;
+            attend_head_range_buf(m, 0, it->seq->k_cache, it->seq->v_cache, it->seq->kv_cap,
+                                  sc->layer, it->pos, qt, ot, 0, c->n_heads);
+            if (sc->can_q8_q)
+                bdna_ggml_quantize_row_q8_k(ot, m->b_q8k_q + t * qb_blks, (size_t)c->q_dim);
+        }
+        return;
+    }
+    for (size_t t = (size_t)wid; t < sc->n_tok; t += n_thr) {
+        const bdna_qwen3_batch_item_t* it = &sc->items[t];
+        float* qt = m->b_q + t * (size_t)c->q_dim;
+        float* ot = m->b_xb2 + t * (size_t)c->q_dim;
+        attend_head_range_buf(m, wid, it->seq->k_cache, it->seq->v_cache, it->seq->kv_cap,
+                              sc->layer, it->pos, qt, ot, 0, c->n_heads);
+        if (sc->can_q8_q)
+            bdna_ggml_quantize_row_q8_k(ot, m->b_q8k_q + t * qb_blks, (size_t)c->q_dim);
+    }
+}
+
+bdna_status_t bdna_qwen3_step_batch(bdna_qwen3_model_t* m,
+                                    const bdna_qwen3_batch_item_t* items,
+                                    size_t n_items,
+                                    float* out_logits_batch) {
+    if (!m || !items || n_items == 0 || n_items > (size_t)m->batch_size)
+        return BDNA_ERR_INVALID;
+    const bdna_qwen3_config_t* c = &m->cfg;
+
+    /* Validate all items and prevent duplicate (seq, pos) KV write races. */
+    size_t n_want_logits = 0;
+    for (size_t t = 0; t < n_items; t++) {
+        const bdna_qwen3_batch_item_t* it = &items[t];
+        if (!it->seq || it->seq->model != m) return BDNA_ERR_INVALID;
+        if (it->token_id < 0 || it->token_id >= c->vocab_size) return BDNA_ERR_INVALID;
+        if (it->pos < 0 || it->pos >= it->seq->max_ctx) return BDNA_ERR_INVALID;
+        for (size_t u = t + 1; u < n_items; u++) {
+            if (items[u].seq == it->seq && items[u].pos == it->pos) return BDNA_ERR_INVALID;
+        }
+        bdna_status_t kvs = ensure_seq_kv_cap(it->seq, it->pos + 1);
+        if (kvs != BDNA_OK) return kvs;
+        if (it->want_logits) n_want_logits++;
+    }
+    if (n_want_logits > 0 && !out_logits_batch) return BDNA_ERR_INVALID;
+
+    uint64_t blck = bdna_ggml_type_block_size(m->token_embd->type);
+    uint64_t bsz  = bdna_ggml_type_block_bytes(m->token_embd->type);
+    size_t row_bytes = (size_t)(((uint64_t)c->hidden_size / blck) * bsz);
+    int can_q8_h = ((c->hidden_size % BDNA_GGML_QK_K) == 0) && (m->kernel_mode >= BDNA_QKERNEL_AVX2_I8);
+    int can_q8_q = ((c->q_dim % BDNA_GGML_QK_K) == 0) && (m->kernel_mode >= BDNA_QKERNEL_AVX2_I8);
+    int can_q8_f = ((c->intermediate_size % BDNA_GGML_QK_K) == 0) && (m->kernel_mode >= BDNA_QKERNEL_AVX2_I8);
+
+    /* Embed tokens for all active sequences in the batch. */
+    for (size_t t = 0; t < n_items; t++) {
+        bdna_status_t st = bdna_ggml_dequantize_row(
+            m->token_embd->type, m->token_embd->data + (size_t)items[t].token_id * row_bytes,
+            m->b_x + t * (size_t)c->hidden_size, (size_t)c->hidden_size);
+        if (st != BDNA_OK) return st;
+    }
+
+    /* Execute ALL transformer layers ONCE per batch — weights read ONCE for all sequences! */
+    for (int l = 0; l < c->n_layers; l++) {
+        const qwen3_layer_t* ly = &m->layers[l];
+        pf_ctx_t pc = {
+            .m = m, .ly = ly, .layer = l, .base_pos = 0,
+            .can_q8_h = can_q8_h, .can_q8_q = can_q8_q, .can_q8_f = can_q8_f,
+            .n_tok = n_items,
+            .norm_w = (const float*)ly->attn_norm->data, .q8_dst = m->b_q8k_hidden,
+        };
+        pool_for(m, n_items, pf_norm_q8_task, &pc);
+
+        project_batch_vk(m, ly->attn_q, ly->attn_q_p16, ly->vk_q, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_q);
+        project_batch_vk(m, ly->attn_k, ly->attn_k_p16, ly->vk_k, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_k);
+        project_batch_vk(m, ly->attn_v, ly->attn_v_p16, ly->vk_v, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_v);
+
+        seq_batch_ctx_t sc = { .m = m, .ly = ly, .items = items, .n_tok = n_items, .layer = l, .can_q8_q = can_q8_q };
+        pool_for(m, n_items, seq_qk_rope_kv_task, &sc);
+        pool_for_mode(m, n_items, 1, seq_attn_q8_task, &sc);
+
+        project_batch_vk(m, ly->attn_output, ly->attn_output_p16, ly->vk_o, m->b_xb2, can_q8_q ? m->b_q8k_q : NULL, n_items, m->b_xb);
+        size_t total_h = n_items * (size_t)c->hidden_size;
+        for (size_t i = 0; i < total_h; i++) m->b_x[i] += m->b_xb[i];
+
+        pc.norm_w = (const float*)ly->ffn_norm->data;
+        pool_for(m, n_items, pf_norm_q8_task, &pc);
+
+        project_batch_vk(m, ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_hb);
+        project_batch_vk(m, ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_hb2);
+        pool_for(m, n_items, pf_silu_q8_task, &pc);
+
+        project_batch_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->b_hb, can_q8_f ? m->b_q8k_ffn : NULL, n_items, m->b_xb);
+        for (size_t i = 0; i < total_h; i++) m->b_x[i] += m->b_xb[i];
+    }
+
+    /* Selective LM-head projection: compute vocab logits ONLY for requested rows! */
+    if (n_want_logits > 0) {
+        size_t hb_blks = (size_t)c->hidden_size / BDNA_GGML_QK_K;
+        size_t row_idx = 0;
+        for (size_t t = 0; t < n_items; t++) {
+            if (!items[t].want_logits) continue;
+            float* xbt = m->b_xb + row_idx * (size_t)c->hidden_size;
+            rmsnorm(xbt, m->b_x + t * (size_t)c->hidden_size,
+                    (const float*)m->output_norm->data, c->hidden_size, c->rms_norm_eps);
+            if (can_q8_h)
+                bdna_ggml_quantize_row_q8_k(xbt, m->b_q8k_hidden + row_idx * hb_blks, (size_t)c->hidden_size);
+            row_idx++;
+        }
+        project_batch_vk(m, m->output_weight, m->output_p16, m->vk_output, m->b_xb,
+                         can_q8_h ? m->b_q8k_hidden : NULL, n_want_logits, out_logits_batch);
+    }
+
+    /* Advance each sequence's cur_pos watermark independently. */
+    for (size_t t = 0; t < n_items; t++) {
+        if (items[t].pos + 1 > items[t].seq->cur_pos)
+            items[t].seq->cur_pos = items[t].pos + 1;
+    }
+    return BDNA_OK;
 }
 
 static float rng_f32(uint64_t* state) {

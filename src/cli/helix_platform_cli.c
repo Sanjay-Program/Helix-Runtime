@@ -3,6 +3,7 @@
 #include "helix/version.h"
 #include "../platform/helix_client.h"
 #include "../platform/helix_registry.h"
+#include "../backend/backend.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -469,7 +470,8 @@ int helix_platform_cli_dispatch(int argc, char** argv, int* out_rc) {
                strcmp(cmd, "show") != 0 && strcmp(cmd, "rm") != 0 &&
                strcmp(cmd, "serve") != 0 && strcmp(cmd, "daemon") != 0 &&
                strcmp(cmd, "ps") != 0 && strcmp(cmd, "stop") != 0 &&
-               strcmp(cmd, "status") != 0 && strcmp(cmd, "config") != 0) {
+               strcmp(cmd, "status") != 0 && strcmp(cmd, "config") != 0 &&
+               strcmp(cmd, "hardware") != 0 && strcmp(cmd, "backend") != 0) {
         return 0;
     }
 
@@ -491,10 +493,55 @@ int helix_platform_cli_dispatch(int argc, char** argv, int* out_rc) {
     if (strcmp(cmd, "ps") == 0) {
         *out_rc = cmd_ps(&cfg); return 1;
     }
+    if (strcmp(cmd, "hardware") == 0 || strcmp(cmd, "backend") == 0) {
+        helix_bk_info_t devs[8];
+        size_t nd = helix_bk_discover(devs, 8);
+        int details = 0;
+        for (int i = 2; i < argc; i++) if (strcmp(argv[i], "--details") == 0) details = 1;
+        if (strcmp(cmd, "backend") == 0 && argc >= 3 && strcmp(argv[2], "list") == 0) {
+            printf("%-10s %-10s %-8s %-36s %s\n", "BACKEND", "AVAILABLE", "TYPE", "DEVICE", "MEMORY");
+            for (size_t i = 0; i < nd; i++) {
+                char ms[32]; fmt_bytes(devs[i].mem_total_bytes, ms);
+                const char* dt = devs[i].dev_type == HELIX_DEV_DGPU ? "dGPU" :
+                                 (devs[i].dev_type == HELIX_DEV_IGPU ? "iGPU" : "CPU");
+                printf("%-10s %-10s %-8s %-36s %s%s\n",
+                       devs[i].name, devs[i].available ? "yes" : "no", dt,
+                       devs[i].device_name, devs[i].mem_total_bytes ? ms : "-",
+                       devs[i].mem_is_shared ? " (shared)" : "");
+            }
+            *out_rc = 0; return 1;
+        }
+        char reason[256] = {0};
+        helix_bk_id_t sel = helix_bk_select_auto(0, reason, sizeof(reason));
+        helix_cpu_caps_t cc; helix_cpu_detect(&cc);
+        printf("Helix Hardware Report\n\n");
+        printf("CPU:\n  %s\n  Arch: %s | Threads: %d\n  AVX2: %s | AVX-512 VNNI: %s\n\n",
+               devs[0].device_name, cc.arch, cc.n_cpus,
+               cc.has_avx2 ? "supported" : "no", cc.has_avx512_vnni ? "supported" : "no");
+        printf("GPU / Accelerators:\n");
+        for (size_t i = 1; i < nd; i++) {
+            char ms[32]; fmt_bytes(devs[i].mem_total_bytes, ms);
+            printf("  [%s] %s | available=%s%s%s\n",
+                   devs[i].name, devs[i].device_name,
+                   devs[i].available ? "yes" : "no",
+                   devs[i].mem_total_bytes ? " | heap=" : "",
+                   devs[i].mem_total_bytes ? ms : "");
+            if (details) printf("      driver: %s\n      note:   %s\n", devs[i].driver_info, devs[i].reason);
+        }
+        printf("\nSelected backend: %s\nReason: %s\n", helix_bk_name(sel), reason);
+        *out_rc = 0; return 1;
+    }
     if (strcmp(cmd, "status") == 0) {
         int up = helix_daemon_ping(cfg.host, cfg.port);
         printf("daemon: %s (%s:%d)\n", up ? "running" : "stopped", cfg.host, cfg.port);
         printf("home:   %s\n", home);
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--hardware") == 0) {
+                char reason[256] = {0};
+                helix_bk_id_t sel = helix_bk_select_auto(0, reason, sizeof(reason));
+                printf("backend: %s (%s)\n", helix_bk_name(sel), reason);
+            }
+        }
         if (up) cmd_ps(&cfg);
         *out_rc = up ? 0 : 1; return 1;
     }
@@ -549,12 +596,13 @@ int helix_platform_cli_dispatch(int argc, char** argv, int* out_rc) {
     }
     if (strcmp(cmd, "config") == 0) {
         if (argc >= 5 && strcmp(argv[2], "set") == 0) {
-            if (helix_config_set_kv(&cfg, argv[3], argv[4], err, sizeof(err)) != HELIX_OK ||
+            const char* k = strcmp(argv[3], "memory_limit") == 0 ? "memory_limit_mb" : argv[3];
+            if (helix_config_set_kv(&cfg, k, argv[4], err, sizeof(err)) != HELIX_OK ||
                 helix_config_save(home, &cfg) != HELIX_OK) {
                 fprintf(stderr, "error: %s\n", err[0] ? err : "failed to save config");
                 *out_rc = 1; return 1;
             }
-            printf("set %s = %s\n", argv[3], argv[4]);
+            printf("set %s = %s\n", k, argv[4]);
             *out_rc = 0; return 1;
         }
         printf("schema_version:  %d\n", cfg.schema_version);
@@ -615,7 +663,39 @@ int helix_platform_cli_dispatch(int argc, char** argv, int* out_rc) {
         *out_rc = up ? 0 : 1; return 1;
     }
     if (strcmp(cmd, "run") == 0) {
-        if (argc < 3) { fprintf(stderr, "usage: helix run MODEL [--prompt TEXT]\n"); *out_rc = 1; return 1; }
+        if (argc < 3) { fprintf(stderr, "usage: helix run MODEL [--backend auto|cpu|vulkan|cuda] [--low-memory] [--prompt TEXT]\n"); *out_rc = 1; return 1; }
+        int low_mem = 0;
+        const char* req_bk = NULL;
+        for (int i = 3; i < argc; i++) {
+            if (strcmp(argv[i], "--low-memory") == 0) low_mem = 1;
+            else if (strcmp(argv[i], "--backend") == 0 && i + 1 < argc) req_bk = argv[++i];
+        }
+        if (req_bk) {
+            helix_bk_id_t bid = helix_bk_parse(req_bk);
+            if ((int)bid < 0) {
+                fprintf(stderr, "error: unknown backend '%s' (valid: auto|cpu|vulkan|cuda|rocm|intel)\n", req_bk);
+                *out_rc = 1; return 1;
+            }
+            if (bid != HELIX_BK_AUTO) {
+                helix_bk_info_t bi;
+                helix_bk_get_info(bid, &bi);
+                if (!bi.available) {
+                    fprintf(stderr, "error: backend '%s' is not available on this host: %s\n", req_bk, bi.reason);
+                    *out_rc = 1; return 1;
+                }
+                if (bid == HELIX_BK_VULKAN || bid == HELIX_BK_INTEL) {
+                    printf("[backend] requested %s (%s): note that full quantized Qwen3 transformer execution stays on hybrid CPU p16 kernels; Vulkan GPU compute executes F32 GEMM/SiLU kernels.\n",
+                           req_bk, bi.device_name);
+                }
+            }
+        }
+        if (low_mem) {
+            if (cfg.ctx_size > 1024) cfg.ctx_size = 1024;
+            if (cfg.keep_alive_sec > 60) cfg.keep_alive_sec = 60;
+            if (cfg.memory_limit_mb == 0) cfg.memory_limit_mb = 2048;
+            printf("[low-memory] ctx=%d keep_alive=%ds memory_limit=%d MiB\n",
+                   cfg.ctx_size, cfg.keep_alive_sec, cfg.memory_limit_mb);
+        }
         *out_rc = cmd_interactive_run(argv[0], home, &cfg, argv[2], argc, argv);
         return 1;
     }

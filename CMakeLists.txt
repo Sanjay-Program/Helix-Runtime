@@ -12,6 +12,10 @@ option(BDNA_BUILD_PYTHON "Build Python bindings" OFF)
 option(BDNA_USE_OPENMP "Use OpenMP for multi-threading" OFF)
 option(BDNA_USE_CUDA "Build CUDA backend" OFF)
 option(BDNA_USE_METAL "Build Metal backend (macOS)" OFF)
+option(HELIX_ENABLE_VULKAN "Enable Vulkan compute backend (runtime dlopen loader)" ON)
+option(HELIX_ENABLE_CUDA "Enable optional NVIDIA CUDA backend probe/build" OFF)
+option(HELIX_ENABLE_ROCM "Enable optional AMD ROCm backend probe/build" OFF)
+option(HELIX_ENABLE_INTEL_GPU "Enable optional Intel GPU backend alias" ON)
 set(BDNA_TINYSTORIES_MODEL "" CACHE FILEPATH
     "Path to an external TinyStories model.safetensors checkpoint")
 set(BDNA_TINYSTORIES_REFERENCE_DIR "" CACHE PATH
@@ -114,20 +118,32 @@ set(BDNA_CORE_SRC
     src/platform/helix_registry.c
     src/platform/helix_model_mgr.c
     src/platform/helix_client.c
+    src/platform/helix_batch_engine.c
+    src/backend/backend_detect.c
+    src/backend/backend_registry.c
+    src/backend/cpu/cpu_backend.c
+    src/backend/vulkan/vulkan_backend.c
+    src/backend/cuda/cuda_backend.c
+    src/backend/rocm/rocm_backend.c
+    src/backend/intel/intel_backend.c
+    src/arch/arch_registry.c
+    src/quant/quant_registry.c
+    src/backend/mem_manager.c
+    src/graph/exec_planner.c
 )
 
 # Static library
 add_library(bdna_static STATIC ${BDNA_CORE_SRC})
 target_include_directories(bdna_static PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(bdna_static PRIVATE ${PCRE2_INCLUDE_DIR})
-target_link_libraries(bdna_static PUBLIC ${PCRE2_8_LIBRARY})
+target_link_libraries(bdna_static PUBLIC ${PCRE2_8_LIBRARY} ${CMAKE_DL_LIBS})
 set_target_properties(bdna_static PROPERTIES OUTPUT_NAME bdna)
 
 # Shared library
 add_library(bdna_shared SHARED ${BDNA_CORE_SRC})
 target_include_directories(bdna_shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(bdna_shared PRIVATE ${PCRE2_INCLUDE_DIR})
-target_link_libraries(bdna_shared PUBLIC ${PCRE2_8_LIBRARY})
+target_link_libraries(bdna_shared PUBLIC ${PCRE2_8_LIBRARY} ${CMAKE_DL_LIBS})
 set_target_properties(bdna_shared PROPERTIES OUTPUT_NAME bdna)
 if(BDNA_BUILD_AVX2_KERNELS)
     target_compile_definitions(bdna_static PRIVATE BDNA_HAVE_AVX2_KERNELS=1)
@@ -220,6 +236,23 @@ if(BDNA_BUILD_TESTS)
     add_executable(test_model_mgr tests/test_model_mgr.c)
     target_link_libraries(test_model_mgr PRIVATE bdna_static m pthread)
     add_test(NAME model_mgr COMMAND test_model_mgr)
+
+    add_executable(test_continuous_batch tests/test_continuous_batch.c)
+    target_link_libraries(test_continuous_batch PRIVATE bdna_static m pthread)
+    add_test(NAME continuous_batch COMMAND test_continuous_batch)
+
+    add_executable(test_backends tests/test_backends.c)
+    target_link_libraries(test_backends PRIVATE bdna_static m pthread ${CMAKE_DL_LIBS})
+    add_test(NAME backends COMMAND test_backends)
+
+    add_executable(test_vulkan_qwen3 tests/test_vulkan_qwen3.c)
+    target_link_libraries(test_vulkan_qwen3 PRIVATE bdna_static m pthread ${CMAKE_DL_LIBS})
+    add_test(NAME vulkan_qwen3 COMMAND test_vulkan_qwen3)
+
+    add_executable(test_helix50_foundation tests/test_helix50_foundation.c)
+    target_link_libraries(test_helix50_foundation PRIVATE bdna_static m pthread ${CMAKE_DL_LIBS})
+    add_test(NAME helix50_foundation COMMAND test_helix50_foundation)
+    set_tests_properties(helix50_foundation PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -359,6 +392,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             test_tree
             test_cv
             test_scikit
+            test_vulkan_qwen3
+            test_helix50_foundation
             test_unification
             test_benchmark
             test_universal)

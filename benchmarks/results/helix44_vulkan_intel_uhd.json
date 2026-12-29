@@ -1,0 +1,12 @@
+{
+  "device": "Intel(R) UHD Graphics (TGL GT2)",
+  "api": "1.4.328",
+  "shared_mem": true,
+  "heap_bytes": 5952820224,
+  "gemm_f32": [
+    {"M":64,"N":64,"K":64,"cpu_scalar_ms":0.160,"cpu_scalar_gflops":3.28,"vk_ms":0.382,"vk_gflops":1.37,"max_err":4.172e-07},
+    {"M":128,"N":128,"K":128,"cpu_scalar_ms":2.725,"cpu_scalar_gflops":1.54,"vk_ms":0.747,"vk_gflops":5.61,"max_err":3.651e-07},
+    {"M":256,"N":256,"K":256,"cpu_scalar_ms":36.666,"cpu_scalar_gflops":0.92,"vk_ms":3.531,"vk_gflops":9.50,"max_err":5.513e-07},
+    {"M":512,"N":512,"K":512,"cpu_scalar_ms":330.216,"cpu_scalar_gflops":0.81,"vk_ms":8.766,"vk_gflops":30.62,"max_err":4.955e-07}
+  ]
+}

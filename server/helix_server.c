@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "helix/runtime.h"
 #include "helix/server.h"
+#include "../src/platform/helix_batch_engine.h"
 #include "../src/platform/helix_model_mgr.h"
 #include "../src/platform/helix_registry.h"
 #include "../src/scheduler/batch_scheduler.h"
@@ -96,7 +97,11 @@ typedef struct {
     helix_scheduler_t* sched;
 
     pthread_mutex_t mu;
-    pthread_mutex_t gen_mu; /* serializes shared KV/scratch on one underlying model */
+    pthread_mutex_t gen_mu; /* serializes --serial mode AND protects cb_engine lifecycle */
+    helix_cb_engine_t* cb_engine;
+    helix_model_t* cb_model;
+    int serial_mode;
+    int max_active_seqs;
     key_slot_t keys[MAX_KEYS];
     int n_keys;
     int auth_required;
@@ -432,9 +437,20 @@ static void handle_metrics(srv_t* s, int fd, const char* req_id) {
     helix_sched_stats_t ss;
     helix_sched_stats(s->sched, &ss);
     int loaded = (snap.state == HELIX_MSTATE_READY || snap.state == HELIX_MSTATE_BUSY) ? 1 : 0;
+    helix_cb_stats_t cbs;
+    memset(&cbs, 0, sizeof(cbs));
+    pthread_mutex_lock(&s->gen_mu);
+    if (s->cb_engine) helix_cb_stats(s->cb_engine, &cbs);
+    pthread_mutex_unlock(&s->gen_mu);
     int n = snprintf(buf, sizeof(buf),
         "# TYPE helix_model_loaded gauge\nhelix_model_loaded %d\n"
         "# TYPE helix_active_requests gauge\nhelix_active_requests %llu\n"
+        "# TYPE helix_batch_mode gauge\nhelix_batch_mode %d\n"
+        "# TYPE helix_batches_run_total counter\nhelix_batches_run_total %llu\n"
+        "# TYPE helix_batch_tokens_total counter\nhelix_batch_tokens_total %llu\n"
+        "# TYPE helix_max_batch_seen gauge\nhelix_max_batch_seen %d\n"
+        "# TYPE helix_seq_kv_bytes_active gauge\nhelix_seq_kv_bytes_active %llu\n"
+        "# TYPE helix_seq_kv_bytes_peak gauge\nhelix_seq_kv_bytes_peak %llu\n"
         "# TYPE helix_queue_depth gauge\nhelix_queue_depth %d\n"
         "# TYPE helix_requests_total counter\nhelix_requests_total %llu\n"
         "# TYPE helix_errors_total counter\nhelix_errors_total %llu\n"
@@ -454,6 +470,12 @@ static void handle_metrics(srv_t* s, int fd, const char* req_id) {
         "helix_request_duration_ms_bucket{le=\"+Inf\"} %llu\n",
         loaded,
         (unsigned long long)atomic_load(&s->active_requests),
+        s->serial_mode ? 0 : 1,
+        (unsigned long long)cbs.batches_run,
+        (unsigned long long)cbs.batch_tokens_total,
+        cbs.max_batch_seen,
+        (unsigned long long)cbs.kv_bytes_active,
+        (unsigned long long)cbs.peak_kv_bytes,
         ss.queued,
         (unsigned long long)atomic_load(&s->requests_total),
         (unsigned long long)atomic_load(&s->errors_total),
@@ -615,23 +637,34 @@ static void handle_v1_models(srv_t* s, int fd, const char* req_id) {
 static void handle_api_ps(srv_t* s, int fd, const char* req_id) {
     helix_mgr_snapshot_t snap;
     helix_mgr_snapshot(s->mgr, &snap);
-    char body[1536];
+    helix_cb_stats_t cbs;
+    memset(&cbs, 0, sizeof(cbs));
+    pthread_mutex_lock(&s->gen_mu);
+    if (s->cb_engine) helix_cb_stats(s->cb_engine, &cbs);
+    pthread_mutex_unlock(&s->gen_mu);
+    char body[1920];
     if (snap.state == HELIX_MSTATE_UNLOADED || !snap.model_name[0]) {
         snprintf(body, sizeof(body), "{\"models\":[]}");
     } else {
         snprintf(body, sizeof(body),
             "{\"models\":[{\"name\":\"%s\",\"model\":\"%s\",\"state\":\"%s\","
-            "\"digest\":\"%s\",\"arch\":\"%s\",\"backend\":\"%s\","
+            "\"mode\":\"%s\",\"digest\":\"%s\",\"arch\":\"%s\",\"backend\":\"%s\","
             "\"size\":%llu,\"size_rss\":%llu,\"context_length\":%d,\"vocab_size\":%d,"
             "\"active_requests\":%d,\"load_ms\":%llu,\"total_reuses\":%d,"
-            "\"loaded_at\":%lld,\"last_used_at\":%lld,\"expires_at\":%lld,\"keep_alive_sec\":%d}]}",
+            "\"loaded_at\":%lld,\"last_used_at\":%lld,\"expires_at\":%lld,\"keep_alive_sec\":%d,"
+            "\"batch\":{\"active_seqs\":%d,\"queued_seqs\":%d,\"batches_run\":%llu,"
+            "\"batch_tokens_total\":%llu,\"max_batch_seen\":%d,\"kv_bytes_active\":%llu,\"peak_kv_bytes\":%llu}}]}",
             snap.model_name, snap.model_name, helix_mstate_name(snap.state),
+            s->serial_mode ? "serial" : "continuous_batch",
             snap.digest, snap.arch, snap.backend,
             (unsigned long long)snap.model_size_bytes, (unsigned long long)snap.rss_bytes,
             snap.ctx_size, snap.vocab_size, snap.active_requests,
             (unsigned long long)snap.load_ms, snap.total_reuses,
             (long long)snap.loaded_at, (long long)snap.last_used_at,
-            (long long)snap.expires_at, snap.keep_alive_sec);
+            (long long)snap.expires_at, snap.keep_alive_sec,
+            cbs.active_seqs, cbs.queued_seqs, (unsigned long long)cbs.batches_run,
+            (unsigned long long)cbs.batch_tokens_total, cbs.max_batch_seen,
+            (unsigned long long)cbs.kv_bytes_active, (unsigned long long)cbs.peak_kv_bytes);
     }
     send_json(s, fd, 200, "OK", req_id, body);
 }
@@ -661,10 +694,40 @@ static void handle_api_show(srv_t* s, int fd, const char* req_id, const char* bo
     send_json(s, fd, 200, "OK", req_id, resp);
 }
 
+static void srv_stop_cb_locked(srv_t* s) {
+    if (s->cb_engine) {
+        helix_cb_destroy(s->cb_engine);
+        s->cb_engine = NULL;
+        s->cb_model = NULL;
+    }
+}
+
+static helix_cb_engine_t* srv_ensure_cb_locked(srv_t* s, helix_model_t* model) {
+    if (s->cb_engine && s->cb_model == model) return s->cb_engine;
+    srv_stop_cb_locked(s);
+    bdna_qwen3_model_t* inner = helix_model_inner_qwen3(model);
+    if (!inner) return NULL;
+    helix_cb_cfg_t ccfg = {
+        .max_active = s->max_active_seqs > 0 ? s->max_active_seqs : 4,
+        .max_queue = s->cfg.max_queue > 0 ? s->cfg.max_queue : 16,
+        .prefill_chunk = 8,
+        .kv_budget_bytes = s->cfg.memory_limit_mb > 0 ? (s->cfg.memory_limit_mb * 1024ULL * 1024ULL) / 2ULL : 0,
+        .kv_pool = s->kv_pool
+    };
+    helix_cb_engine_t* eng = NULL;
+    if (helix_cb_create(inner, &ccfg, &eng) != HELIX_OK) return NULL;
+    s->cb_engine = eng;
+    s->cb_model = model;
+    return eng;
+}
+
 static void handle_api_stop(srv_t* s, int fd, const char* req_id, const char* body) {
     char name[128] = {0};
     json_get_str(body, "model", name, sizeof(name));
     if (!name[0]) json_get_str(body, "name", name, sizeof(name));
+    pthread_mutex_lock(&s->gen_mu);
+    srv_stop_cb_locked(s);
+    pthread_mutex_unlock(&s->gen_mu);
     helix_status_t st = helix_mgr_unload(s->mgr, name[0] ? name : NULL);
     if (st == HELIX_ERR_BUSY) {
         send_json(s, fd, 409, "Conflict", req_id, "{\"error\":\"model is currently busy\"}");
@@ -922,61 +985,133 @@ static void handle_generate(srv_t* s, int fd, const char* req_id, const char* pa
     uint64_t rng = (uint64_t)time(NULL) ^ (uint64_t)sched_id;
     helix_sample_opts_t so = { .temperature = temp, .top_p = top_p, .top_k = top_k, .max_tokens = max_tok, .seed = rng };
 
-    /* Hold gen_mu for the full prefill->decode turn on the shared KV cache. */
-    pthread_mutex_lock(&s->gen_mu);
-    helix_status_t st = helix_prefill(ctx, ids, n_prompt, &ctok, &logits);
-    free(ids);
-    if (st == HELIX_OK) {
-        ttft_ms = now_ms() - t0;
-        char piece[512], esc[1024], ev[1600];
-        for (int step = 0; step < max_tok; step++) {
-            if (atomic_load(&g_stop) || helix_cancel_is_set(&ctok)) break;
-            int next_id = helix_sample(logits, minfo.vocab_size, &so, &rng);
-            if (helix_is_stop_token(model, next_id)) { hit_stop = 1; break; }
-            size_t plen = 0;
-            if (helix_detokenize_piece(model, next_id, piece, sizeof(piece), &plen) == HELIX_OK && plen > 0) {
-                if (acc_text && acc_len + plen + 1 < acc_cap) {
-                    memcpy(acc_text + acc_len, piece, plen);
-                    acc_len += plen; acc_text[acc_len] = '\0';
-                }
-                size_t trim = acc_len;
-                if (n_stops > 0 && acc_text && match_stop_seq(acc_text, acc_len, stops, n_stops, &trim)) {
-                    acc_len = trim;
-                    acc_text[acc_len] = '\0';
-                    hit_stop = 1;
-                    break;
-                }
-                if (stream) {
-                    json_escape(piece, plen, esc, sizeof(esc));
-                    int el = 0;
-                    if (fmt == FMT_OPENAI_CHAT) {
-                        el = snprintf(ev, sizeof(ev),
-                            "data: {\"id\":\"%s\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\","
-                            "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
-                            req_id, (long)time(NULL), req_model, esc);
-                    } else if (fmt == FMT_OPENAI_COMP) {
-                        el = snprintf(ev, sizeof(ev),
-                            "data: {\"id\":\"%s\",\"object\":\"text_completion\",\"created\":%ld,\"model\":\"%s\","
-                            "\"choices\":[{\"index\":0,\"text\":\"%s\",\"finish_reason\":null}]}\n\n",
-                            req_id, (long)time(NULL), req_model, esc);
-                    } else if (fmt == FMT_OLLAMA_CHAT) {
-                        el = snprintf(ev, sizeof(ev),
-                            "data: {\"model\":\"%s\",\"message\":{\"role\":\"assistant\",\"content\":\"%s\"},\"done\":false}\n\n",
-                            req_model, esc);
-                    } else {
-                        el = snprintf(ev, sizeof(ev),
-                            "data: {\"model\":\"%s\",\"response\":\"%s\",\"done\":false}\n\n",
-                            req_model, esc);
+    /* Execute generation: TRUE continuous batching by default (Helix 4.3),
+     * or legacy serialized gen_mu turn when --serial is passed for benchmarking. */
+    helix_status_t st = HELIX_OK;
+    if (!s->serial_mode) {
+        pthread_mutex_lock(&s->gen_mu);
+        helix_cb_engine_t* eng = srv_ensure_cb_locked(s, model);
+        pthread_mutex_unlock(&s->gen_mu);
+
+        bdna_qwen3_sample_opts_t bso = { .temperature = temp, .top_p = top_p, .top_k = top_k, .max_tokens = max_tok, .seed = rng };
+        helix_cb_req_t* breq = NULL;
+        if (!eng || helix_cb_submit(eng, tenant, ids, n_prompt, max_tok, &bso, rng, &ctok, &breq) != HELIX_OK) {
+            st = HELIX_ERR_BUSY;
+            free(ids);
+        } else {
+            free(ids);
+            int next_id = 0;
+            helix_cb_finish_t fin = HELIX_CB_FINISH_NONE;
+            char piece[512], esc[1024], ev[1600];
+            while (helix_cb_next_token(breq, &next_id, &fin)) {
+                if (atomic_load(&g_stop) || helix_cancel_is_set(&ctok)) { helix_cb_req_cancel(breq); break; }
+                size_t plen = 0;
+                if (helix_detokenize_piece(model, next_id, piece, sizeof(piece), &plen) == HELIX_OK && plen > 0) {
+                    if (acc_text && acc_len + plen + 1 < acc_cap) {
+                        memcpy(acc_text + acc_len, piece, plen);
+                        acc_len += plen; acc_text[acc_len] = '\0';
                     }
-                    if (send_all(fd, ev, (size_t)el) != 0) { helix_cancel_set(&ctok); break; }
+                    size_t trim = acc_len;
+                    if (n_stops > 0 && acc_text && match_stop_seq(acc_text, acc_len, stops, n_stops, &trim)) {
+                        acc_len = trim;
+                        acc_text[acc_len] = '\0';
+                        hit_stop = 1;
+                        helix_cb_req_cancel(breq);
+                        break;
+                    }
+                    if (stream) {
+                        json_escape(piece, plen, esc, sizeof(esc));
+                        int el = 0;
+                        if (fmt == FMT_OPENAI_CHAT) {
+                            el = snprintf(ev, sizeof(ev),
+                                "data: {\"id\":\"%s\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\","
+                                "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
+                                req_id, (long)time(NULL), req_model, esc);
+                        } else if (fmt == FMT_OPENAI_COMP) {
+                            el = snprintf(ev, sizeof(ev),
+                                "data: {\"id\":\"%s\",\"object\":\"text_completion\",\"created\":%ld,\"model\":\"%s\","
+                                "\"choices\":[{\"index\":0,\"text\":\"%s\",\"finish_reason\":null}]}\n\n",
+                                req_id, (long)time(NULL), req_model, esc);
+                        } else if (fmt == FMT_OLLAMA_CHAT) {
+                            el = snprintf(ev, sizeof(ev),
+                                "data: {\"model\":\"%s\",\"message\":{\"role\":\"assistant\",\"content\":\"%s\"},\"done\":false}\n\n",
+                                req_model, esc);
+                        } else {
+                            el = snprintf(ev, sizeof(ev),
+                                "data: {\"model\":\"%s\",\"response\":\"%s\",\"done\":false}\n\n",
+                                req_model, esc);
+                        }
+                        if (send_all(fd, ev, (size_t)el) != 0) {
+                            helix_cancel_set(&ctok);
+                            helix_cb_req_cancel(breq);
+                            break;
+                        }
+                    }
                 }
+                gen_tok++;
             }
-            gen_tok++;
-            if (step + 1 >= max_tok || helix_ctx_pos(ctx) >= minfo.active_context_length) break;
-            if (helix_decode(ctx, next_id, helix_ctx_pos(ctx), &ctok, &logits) != HELIX_OK) break;
+            if (fin == HELIX_CB_FINISH_STOP) hit_stop = 1;
+            else if (fin == HELIX_CB_FINISH_ERROR) st = HELIX_ERR_IO;
+            helix_cb_req_metrics(breq, &ttft_ms, NULL);
+            helix_cb_req_release(breq);
         }
+    } else {
+        /* Legacy --serial mode (exact Helix 4.2 baseline for benchmarking). */
+        pthread_mutex_lock(&s->gen_mu);
+        st = helix_prefill(ctx, ids, n_prompt, &ctok, &logits);
+        free(ids);
+        if (st == HELIX_OK) {
+            ttft_ms = now_ms() - t0;
+            char piece[512], esc[1024], ev[1600];
+            for (int step = 0; step < max_tok; step++) {
+                if (atomic_load(&g_stop) || helix_cancel_is_set(&ctok)) break;
+                int next_id = helix_sample(logits, minfo.vocab_size, &so, &rng);
+                if (helix_is_stop_token(model, next_id)) { hit_stop = 1; break; }
+                size_t plen = 0;
+                if (helix_detokenize_piece(model, next_id, piece, sizeof(piece), &plen) == HELIX_OK && plen > 0) {
+                    if (acc_text && acc_len + plen + 1 < acc_cap) {
+                        memcpy(acc_text + acc_len, piece, plen);
+                        acc_len += plen; acc_text[acc_len] = '\0';
+                    }
+                    size_t trim = acc_len;
+                    if (n_stops > 0 && acc_text && match_stop_seq(acc_text, acc_len, stops, n_stops, &trim)) {
+                        acc_len = trim;
+                        acc_text[acc_len] = '\0';
+                        hit_stop = 1;
+                        break;
+                    }
+                    if (stream) {
+                        json_escape(piece, plen, esc, sizeof(esc));
+                        int el = 0;
+                        if (fmt == FMT_OPENAI_CHAT) {
+                            el = snprintf(ev, sizeof(ev),
+                                "data: {\"id\":\"%s\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"%s\","
+                                "\"choices\":[{\"index\":0,\"delta\":{\"content\":\"%s\"},\"finish_reason\":null}]}\n\n",
+                                req_id, (long)time(NULL), req_model, esc);
+                        } else if (fmt == FMT_OPENAI_COMP) {
+                            el = snprintf(ev, sizeof(ev),
+                                "data: {\"id\":\"%s\",\"object\":\"text_completion\",\"created\":%ld,\"model\":\"%s\","
+                                "\"choices\":[{\"index\":0,\"text\":\"%s\",\"finish_reason\":null}]}\n\n",
+                                req_id, (long)time(NULL), req_model, esc);
+                        } else if (fmt == FMT_OLLAMA_CHAT) {
+                            el = snprintf(ev, sizeof(ev),
+                                "data: {\"model\":\"%s\",\"message\":{\"role\":\"assistant\",\"content\":\"%s\"},\"done\":false}\n\n",
+                                req_model, esc);
+                        } else {
+                            el = snprintf(ev, sizeof(ev),
+                                "data: {\"model\":\"%s\",\"response\":\"%s\",\"done\":false}\n\n",
+                                req_model, esc);
+                        }
+                        if (send_all(fd, ev, (size_t)el) != 0) { helix_cancel_set(&ctok); break; }
+                    }
+                }
+                gen_tok++;
+                if (step + 1 >= max_tok || helix_ctx_pos(ctx) >= minfo.active_context_length) break;
+                if (helix_decode(ctx, next_id, helix_ctx_pos(ctx), &ctok, &logits) != HELIX_OK) break;
+            }
+        }
+        pthread_mutex_unlock(&s->gen_mu);
     }
-    pthread_mutex_unlock(&s->gen_mu);
 
     helix_ctx_destroy(ctx);
     helix_mgr_release(s->mgr);
@@ -1264,6 +1399,7 @@ int main(int argc, char** argv) {
     cfg.metrics_keys_csv = getenv("HELIX_METRICS_KEYS");
     cfg.cors_origin = getenv("HELIX_CORS_ORIGIN");
     int explicit_port = 0, explicit_threads = 0, explicit_ctx = 0, explicit_keep = 0, explicit_mem = 0;
+    int serial_mode = 0, max_active_seqs = 4;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--model") == 0 && i + 1 < argc) cfg.model_path = argv[++i];
@@ -1274,6 +1410,8 @@ int main(int argc, char** argv) {
         else if (strcmp(argv[i], "--ctx-size") == 0 && i + 1 < argc) { cfg.ctx_size = atoi(argv[++i]); explicit_ctx = 1; }
         else if (strcmp(argv[i], "--max-tokens") == 0 && i + 1 < argc) cfg.max_tokens_cap = atoi(argv[++i]);
         else if (strcmp(argv[i], "--max-queue") == 0 && i + 1 < argc) cfg.max_queue = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--max-batch-seqs") == 0 && i + 1 < argc) max_active_seqs = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--serial") == 0) serial_mode = 1;
         else if (strcmp(argv[i], "--rate-limit-rpm") == 0 && i + 1 < argc) cfg.rate_limit_rpm = atoi(argv[++i]);
         else if (strcmp(argv[i], "--keep-alive") == 0 && i + 1 < argc) { cfg.keep_alive_sec = atoi(argv[++i]); explicit_keep = 1; }
         else if (strcmp(argv[i], "--memory-limit-mb") == 0 && i + 1 < argc) { cfg.memory_limit_mb = (uint64_t)strtoull(argv[++i], NULL, 10); explicit_mem = 1; }
@@ -1297,6 +1435,8 @@ int main(int argc, char** argv) {
     if (!s) return 1;
     s->lock_fd = -1;
     s->cfg = cfg;
+    s->serial_mode = serial_mode;
+    s->max_active_seqs = max_active_seqs > 0 ? max_active_seqs : 4;
     s->direct_single_model = (cfg.model_path != NULL && cfg.model_path[0] != '\0');
     pthread_mutex_init(&s->mu, NULL);
     pthread_mutex_init(&s->gen_mu, NULL);
@@ -1416,6 +1556,9 @@ int main(int argc, char** argv) {
     fprintf(stderr, "{\"event\":\"shutdown\"}\n");
     fflush(stderr);
     if (s->pid_file[0]) unlink(s->pid_file);
+    pthread_mutex_lock(&s->gen_mu);
+    srv_stop_cb_locked(s);
+    pthread_mutex_unlock(&s->gen_mu);
     helix_sched_destroy(s->sched);
     helix_kv_pool_destroy(s->kv_pool);
     helix_mgr_destroy(s->mgr);
