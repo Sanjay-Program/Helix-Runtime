@@ -146,6 +146,57 @@ static int test_quant_kernels(helix_bk_ctx_t* vk) {
     printf("  [op]    RoPE    (%ux%u): cos=%.7f max_err=%.3e\n", nh, hd, qcos, qmx);
     CHECK(qcos > 0.999999 && qmx < 1e-5f);
     free(qc); free(qg); free(cr); free(sr);
+
+    /* Phase 4: Verify fused intra-command-buffer GPU SwiGLU FFN chain directly! */
+    const uint32_t fh = 256, fi = 512, ft = 2;
+    size_t gu_wb = (size_t)fi * (fh / 256) * 144;
+    size_t dn_wb = (size_t)fh * (fi / 256) * 144;
+    uint8_t* wg = (uint8_t*)malloc(gu_wb);
+    uint8_t* wu = (uint8_t*)malloc(gu_wb);
+    uint8_t* wd = (uint8_t*)malloc(dn_wb);
+    float* fx = (float*)malloc((size_t)ft * fh * 4);
+    float* fhg = (float*)malloc((size_t)ft * fi * 4);
+    float* fhu = (float*)malloc((size_t)ft * fi * 4);
+    float* fyc = (float*)malloc((size_t)ft * fh * 4);
+    float* fyg = (float*)malloc((size_t)ft * fh * 4);
+    CHECK(wg && wu && wd && fx && fhg && fhu && fyc && fyg);
+    uint16_t fd = bdna_ggml_fp32_to_fp16(0.01f);
+    uint16_t fm = bdna_ggml_fp32_to_fp16(0.005f);
+    for (size_t i = 0; i < gu_wb; i++) { wg[i] = (uint8_t)((i * 37u + 11u) & 0xFFu); wu[i] = (uint8_t)((i * 53u + 7u) & 0xFFu); }
+    for (size_t i = 0; i < dn_wb; i++) wd[i] = (uint8_t)((i * 29u + 13u) & 0xFFu);
+    for (size_t b = 0; b < (size_t)fi * (fh / 256); b++) {
+        memcpy(wg + b * 144, &fd, 2); memcpy(wg + b * 144 + 2, &fm, 2);
+        memcpy(wu + b * 144, &fd, 2); memcpy(wu + b * 144 + 2, &fm, 2);
+    }
+    for (size_t b = 0; b < (size_t)fh * (fi / 256); b++) {
+        memcpy(wd + b * 144, &fd, 2); memcpy(wd + b * 144 + 2, &fm, 2);
+    }
+    for (size_t i = 0; i < (size_t)ft * fh; i++) fx[i] = sinf((float)i * 0.09f) * 0.5f;
+    bdna_ggml_quant_set_kernel_mode(BDNA_QKERNEL_SCALAR);
+    for (uint32_t t = 0; t < ft; t++) {
+        bdna_ggml_matvec_rows(BDNA_GGML_TYPE_Q4_K, wg, fx + t * fh, fhg + t * fi, 0, fi, fh);
+        bdna_ggml_matvec_rows(BDNA_GGML_TYPE_Q4_K, wu, fx + t * fh, fhu + t * fi, 0, fi, fh);
+        for (uint32_t i = 0; i < fi; i++) {
+            float gval = fhg[t * fi + i];
+            fhg[t * fi + i] = (gval / (1.0f + expf(-gval))) * fhu[t * fi + i];
+        }
+        bdna_ggml_matvec_rows(BDNA_GGML_TYPE_Q4_K, wd, fhg + t * fi, fyc + t * fh, 0, fh, fi);
+    }
+    bdna_ggml_quant_set_kernel_mode(BDNA_QKERNEL_AUTO);
+    helix_bk_buf_t *bg = NULL, *bu = NULL, *bd = NULL;
+    CHECK(helix_vk_upload_persist(vk, wg, gu_wb, &bg) == HELIX_OK);
+    CHECK(helix_vk_upload_persist(vk, wu, gu_wb, &bu) == HELIX_OK);
+    CHECK(helix_vk_upload_persist(vk, wd, dn_wb, &bd) == HELIX_OK);
+    CHECK(helix_vk_ffn_swiglu_chain(vk, fx, fh, fi, ft, 12u, bg, 12u, bu, 12u, bd, fyg) == HELIX_OK);
+    helix_bk_free(vk, bg); helix_bk_free(vk, bu); helix_bk_free(vk, bd);
+    double fcos = cosine(fyc, fyg, (size_t)ft * fh);
+    float fmx = max_err(fyc, fyg, (size_t)ft * fh);
+    float fnorm = 0.0f;
+    for (size_t i = 0; i < (size_t)ft * fh; i++) { float a = fabsf(fyc[i]); if (a > fnorm) fnorm = a; }
+    float frel = fnorm > 0.0f ? fmx / fnorm : fmx;
+    printf("  [chain] FFN SwiGLU (%u->%u->%u x%u): cos=%.7f max_err=%.3e rel_err=%.3e\n", fh, fi, fh, ft, fcos, fmx, frel);
+    CHECK(fcos > 0.999999 && frel < 1e-5f);
+    free(wg); free(wu); free(wd); free(fx); free(fhg); free(fhu); free(fyc); free(fyg);
     return 0;
 }
 

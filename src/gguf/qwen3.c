@@ -1615,7 +1615,7 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
             if (max_group_y > max_out) max_out = max_group_y;
             size_t B_sz = (size_t)m->batch_size;
             uint64_t avail_vk = bdna_os_mem_available_bytes();
-            int ok_vk = (avail_vk == 0 || avail_vk > g->file_size + 256ULL * 1024ULL * 1024ULL);
+            int ok_vk = (avail_vk == 0 || avail_vk > g->file_size + 128ULL * 1024ULL * 1024ULL);
             if (ok_vk && helix_vk_alloc_scratch(m->vk_ctx, B_sz * max_in * sizeof(float),
                                                 B_sz * max_out * sizeof(float)) == HELIX_OK) {
                 for (int l = 0; l < cfg.n_layers && ok_vk; l++) {
@@ -1881,23 +1881,34 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
             xq_h = m->q8k_hidden;
         }
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
-        qgroup_item_t gu_grp[2] = {
-            { ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->hb },
-            { ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->hb2 },
-        };
-        project_group_vk(m, gu_grp, 2, m->xb, xq_h, 1);
-        if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
-        silu_mul_row(m->hb, m->hb2, c->intermediate_size);
+        if (m->vk_ctx && m->gpu_mode == BDNA_GPU_VULKAN &&
+            ly->vk_gate && ly->vk_up && ly->vk_down &&
+            helix_vk_ffn_swiglu_chain(m->vk_ctx, m->xb, (uint32_t)c->hidden_size, (uint32_t)c->intermediate_size, 1u,
+                                      ly->ffn_gate->type, ly->vk_gate,
+                                      ly->ffn_up->type,   ly->vk_up,
+                                      ly->ffn_down->type, ly->vk_down,
+                                      m->xb) == HELIX_OK) {
+            for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
+            if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
+        } else {
+            qgroup_item_t gu_grp[2] = {
+                { ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->hb },
+                { ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->hb2 },
+            };
+            project_group_vk(m, gu_grp, 2, m->xb, xq_h, 1);
+            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
+            silu_mul_row(m->hb, m->hb2, c->intermediate_size);
 
-        const bdna_ggml_q8_k_t* xq_f = NULL;
-        if (can_q8_f && m->kernel_mode >= BDNA_QKERNEL_AVX2_I8) {
-            bdna_ggml_quantize_row_q8_k(m->hb, m->q8k_ffn, (size_t)c->intermediate_size);
-            xq_f = m->q8k_ffn;
+            const bdna_ggml_q8_k_t* xq_f = NULL;
+            if (can_q8_f && m->kernel_mode >= BDNA_QKERNEL_AVX2_I8) {
+                bdna_ggml_quantize_row_q8_k(m->hb, m->q8k_ffn, (size_t)c->intermediate_size);
+                xq_f = m->q8k_ffn;
+            }
+            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_silu += tp1 - tp0; tp0 = tp1; }
+            project_one_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->hb, xq_f, m->xb);
+            for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
+            if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
         }
-        if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_silu += tp1 - tp0; tp0 = tp1; }
-        project_one_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->hb, xq_f, m->xb);
-        for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
-        if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
     }
 
     double th0 = m->prof_on ? prof_now_ms() : 0.0;
@@ -1989,20 +2000,31 @@ static bdna_status_t prefill_impl(bdna_qwen3_model_t* m,
             pool_for(m, chunk, pf_norm_q8_task, &pc);
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
 
-            /* Batched gate & up projections (1 command buffer submit + 1 fence wait!) */
-            qgroup_item_t gu_grp[2] = {
-                { ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->b_hb },
-                { ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->b_hb2 },
-            };
-            project_group_vk(m, gu_grp, 2, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk);
-            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
-            pool_for(m, chunk, pf_silu_q8_task, &pc);
-            if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_silu += tp1 - tp0; tp0 = tp1; }
+            if (m->vk_ctx && m->gpu_mode == BDNA_GPU_VULKAN &&
+                ly->vk_gate && ly->vk_up && ly->vk_down &&
+                helix_vk_ffn_swiglu_chain(m->vk_ctx, m->b_xb, (uint32_t)c->hidden_size, (uint32_t)c->intermediate_size, (uint32_t)chunk,
+                                          ly->ffn_gate->type, ly->vk_gate,
+                                          ly->ffn_up->type,   ly->vk_up,
+                                          ly->ffn_down->type, ly->vk_down,
+                                          m->b_xb) == HELIX_OK) {
+                for (size_t i = 0; i < total_h; i++) m->b_x[i] += m->b_xb[i];
+                if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
+            } else {
+                /* Batched gate & up projections (1 command buffer submit + 1 fence wait!) */
+                qgroup_item_t gu_grp[2] = {
+                    { ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->b_hb },
+                    { ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->b_hb2 },
+                };
+                project_group_vk(m, gu_grp, 2, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk);
+                if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
+                pool_for(m, chunk, pf_silu_q8_task, &pc);
+                if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_silu += tp1 - tp0; tp0 = tp1; }
 
-            /* Batched down projection + residual */
-            project_batch_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->b_hb, can_q8_f ? m->b_q8k_ffn : NULL, chunk, m->b_xb);
-            for (size_t i = 0; i < total_h; i++) m->b_x[i] += m->b_xb[i];
-            if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
+                /* Batched down projection + residual */
+                project_batch_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->b_hb, can_q8_f ? m->b_q8k_ffn : NULL, chunk, m->b_xb);
+                for (size_t i = 0; i < total_h; i++) m->b_x[i] += m->b_xb[i];
+                if (m->prof_on) { m->prof_d += prof_now_ms() - tp0; }
+            }
         }
 
         /* Compute logits for ALL tokens when out_logits_batch != NULL (speculative verify),

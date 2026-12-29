@@ -174,6 +174,17 @@ helix_status_t helix_vk_rope_neox_f32(helix_bk_ctx_t* ctx,
                                       float* qk, const float* cos_row, const float* sin_row,
                                       uint32_t n_heads, uint32_t head_dim);
 
+/* Helix 5.1 Phase 4: Fused intra-command-buffer GPU SwiGLU FFN chain:
+ *   gate(x), up(x) -> VkMemoryBarrier -> silu_mul -> VkMemoryBarrier -> down(h)
+ * Runs ALL 4 GPU dispatches in ONE vkQueueSubmit + ONE vkWaitForFences with
+ * ZERO host round-trips for intermediate gate/up buffers! */
+helix_status_t helix_vk_ffn_swiglu_chain(helix_bk_ctx_t* ctx,
+                                         const float* x, uint32_t hidden, uint32_t inter, uint32_t n_tok,
+                                         uint32_t gate_type, helix_bk_buf_t* w_gate,
+                                         uint32_t up_type,   helix_bk_buf_t* w_up,
+                                         uint32_t down_type, helix_bk_buf_t* w_down,
+                                         float* out);
+
 #ifdef __cplusplus
 }
 #endif
