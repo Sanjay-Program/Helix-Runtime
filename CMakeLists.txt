@@ -7,6 +7,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 # Options
 option(BDNA_BUILD_TESTS "Build tests" ON)
 option(BDNA_BUILD_BENCHMARKS "Build benchmarks" ON)
+option(BDNA_BUILD_EXAMPLES "Build examples" ON)
 option(BDNA_BUILD_PYTHON "Build Python bindings" OFF)
 option(BDNA_USE_OPENMP "Use OpenMP for multi-threading" OFF)
 option(BDNA_USE_CUDA "Build CUDA backend" OFF)
@@ -107,6 +108,9 @@ set(BDNA_CORE_SRC
     src/gguf/qwen_quant_p16.c
     src/gguf/qwen3_tokenizer.c
     src/gguf/qwen3.c
+    src/runtime/helix_runtime.c
+    src/scheduler/kv_paged.c
+    src/scheduler/batch_scheduler.c
 )
 
 # Static library
@@ -197,6 +201,14 @@ if(BDNA_BUILD_TESTS)
         target_compile_definitions(test_qwen_quant PRIVATE BDNA_HAVE_AVX512_VNNI_KERNELS=1)
     endif()
     add_test(NAME qwen_quant COMMAND test_qwen_quant)
+
+    add_executable(test_helix_api tests/test_helix_api.c)
+    target_link_libraries(test_helix_api PRIVATE bdna_static m pthread)
+    add_test(NAME helix_api COMMAND test_helix_api)
+
+    add_executable(test_scheduler tests/test_scheduler.c)
+    target_link_libraries(test_scheduler PRIVATE bdna_static m pthread)
+    add_test(NAME scheduler COMMAND test_scheduler)
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -313,8 +325,10 @@ if(BDNA_BUILD_TESTS)
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endif()
 
-add_executable(test_universal tests/test_universal.c)
-target_link_libraries(test_universal PRIVATE bdna_static pthread m)
+if(BDNA_BUILD_TESTS)
+    add_executable(test_universal tests/test_universal.c)
+    target_link_libraries(test_universal PRIVATE bdna_static pthread m)
+endif()
 
 # Release defines NDEBUG, but test checks must remain active in every build type.
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -343,17 +357,17 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     endforeach()
 endif()
 
-add_executable(bench_cv_processing tests/bench_cv_processing.c)
-target_link_libraries(bench_cv_processing bdna_static pthread m)
-
-add_executable(bench_cv_advanced tests/bench_cv_advanced.c)
-target_link_libraries(bench_cv_advanced bdna_static pthread m)
-
-add_executable(bench_cv_supremacy tests/bench_cv_supremacy.c)
-target_link_libraries(bench_cv_supremacy bdna_static pthread m)
-
 # Benchmarks
 if(BDNA_BUILD_BENCHMARKS)
+    add_executable(bench_cv_processing tests/bench_cv_processing.c)
+    target_link_libraries(bench_cv_processing bdna_static pthread m)
+
+    add_executable(bench_cv_advanced tests/bench_cv_advanced.c)
+    target_link_libraries(bench_cv_advanced bdna_static pthread m)
+
+    add_executable(bench_cv_supremacy tests/bench_cv_supremacy.c)
+    target_link_libraries(bench_cv_supremacy bdna_static pthread m)
+
     add_executable(bench_real benchmarks/bench_real.c)
     target_link_libraries(bench_real PRIVATE bdna_static pthread m)
 
@@ -371,27 +385,33 @@ if(BDNA_BUILD_BENCHMARKS)
 
     add_executable(bench_qwen_kernels benchmarks/bench_qwen_kernels.c)
     target_link_libraries(bench_qwen_kernels PRIVATE bdna_static m)
+
+    # --- BENCHMARKS (Phase 16) ---
+    add_executable(bench_memory benchmarks/bench_memory.c)
+    target_link_libraries(bench_memory bdna_static pthread m)
 endif()
 
-# --- BENCHMARKS (Phase 16) ---
-add_executable(bench_memory benchmarks/bench_memory.c)
-target_link_libraries(bench_memory bdna_static pthread m)
-
 # Examples
-add_executable(example_mlp examples/example_mlp.c)
-target_link_libraries(example_mlp bdna_static)
+if(BDNA_BUILD_EXAMPLES)
+    add_executable(example_mlp examples/example_mlp.c)
+    target_link_libraries(example_mlp bdna_static)
 
-add_executable(example_quantize examples/example_quantize.c)
-target_link_libraries(example_quantize bdna_static)
+    add_executable(example_quantize examples/example_quantize.c)
+    target_link_libraries(example_quantize bdna_static)
 
-add_executable(example_pipeline examples/example_pipeline.c)
-target_link_libraries(example_pipeline bdna_static)
+    add_executable(example_pipeline examples/example_pipeline.c)
+    target_link_libraries(example_pipeline bdna_static)
+endif()
 
 add_executable(helix src/cli/helix_cli.c)
 target_link_libraries(helix PRIVATE bdna_static m pthread)
 
-install(TARGETS bdna_static bdna_shared helix
+add_executable(helix-server server/helix_server.c)
+target_link_libraries(helix-server PRIVATE bdna_static m pthread)
+
+install(TARGETS bdna_static bdna_shared helix helix-server
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin)
 install(FILES include/bdna.h include/bdna_memory.h include/bdna_model.h include/bdna_tensor.h include/bdna_gguf.h include/bdna_qwen_quant.h include/bdna_qwen3.h DESTINATION include)
+install(FILES include/helix/version.h include/helix/model.h include/helix/runtime.h include/helix/server.h DESTINATION include/helix)
