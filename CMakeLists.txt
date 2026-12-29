@@ -133,6 +133,8 @@ set(BDNA_CORE_SRC
     src/format/model_format.c
     src/arch/arch_validate.c
     src/graph/op_graph.c
+    src/scheduler/kv_prefix.c
+    src/scheduler/kv_mla.c
 )
 
 # Static library
@@ -266,6 +268,10 @@ if(BDNA_BUILD_TESTS)
     target_link_libraries(test_arch_graph PRIVATE bdna_static m pthread ${CMAKE_DL_LIBS})
     add_test(NAME arch_graph COMMAND test_arch_graph)
     set_tests_properties(arch_graph PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+    add_executable(test_kv_advanced tests/test_kv_advanced.c)
+    target_link_libraries(test_kv_advanced PRIVATE bdna_static m pthread)
+    add_test(NAME kv_advanced COMMAND test_kv_advanced)
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -409,6 +415,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             test_helix50_foundation
             test_model_format
             test_arch_graph
+            test_kv_advanced
             test_unification
             test_benchmark
             test_universal)
