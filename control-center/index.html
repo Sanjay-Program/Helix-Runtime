@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Helix Control Center</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div><h1>Helix Control Center</h1><span class="sub">Real-time CPU inference telemetry — connects directly to Helix Server APIs</span></div>
+    <form id="auth-form" autocomplete="off">
+      <input id="server-url" type="url" value="http://127.0.0.1:8080" aria-label="Server URL">
+      <input id="api-key" type="password" placeholder="Admin Bearer Key (session memory only)" aria-label="API Key">
+      <button type="submit">Connect</button>
+    </form>
+  </header>
+  <main>
+    <p id="status-banner" class="banner">Disconnected — enter server URL and optional API key to fetch live metrics.</p>
+    <section class="grid">
+      <div class="card"><h3>Health / Readiness</h3><div id="ov-health" class="big">—</div><div id="ov-model" class="muted">No data</div></div>
+      <div class="card"><h3>Active / Queued</h3><div id="ov-active" class="big">—</div><div id="ov-completed" class="muted">No data</div></div>
+      <div class="card"><h3>Requests / Errors</h3><div id="ov-reqs" class="big">—</div><div id="ov-tokens" class="muted">No data</div></div>
+      <div class="card"><h3>Memory (RSS / OS Avail)</h3><div id="ov-rss" class="big">—</div><div id="ov-kv" class="muted">No data</div></div>
+    </section>
+    <section class="panel"><h2>Hardware &amp; Backend</h2><div id="hw-info" class="muted">Connect to inspect live CPU, SIMD flags, and selected backend.</div></section>
+    <section class="panel"><h2>Per-Key Usage &amp; Rate Limits</h2><table id="keys-table"><thead><tr><th>Key Label</th><th>Requests</th><th>Prompt Tokens</th><th>Completion Tokens</th><th>Rate Limited</th></tr></thead><tbody></tbody></table></section>
+    <section class="panel"><h2>Recent Requests (Prompts Redacted)</h2><table id="req-table"><thead><tr><th>Request ID</th><th>Path</th><th>Status</th><th>Duration (ms)</th><th>Prompt</th><th>Gen</th></tr></thead><tbody></tbody></table></section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
