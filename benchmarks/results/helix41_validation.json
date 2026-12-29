@@ -1,0 +1,618 @@
+{
+  "version": "4.1-validation",
+  "timestamp": "2026-12-29T12:17:58+0530",
+  "cpu": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+  "host_before": {
+    "cpu0_freq_khz": "1240488",
+    "governor": "powersave",
+    "temps_mc": [
+      46000,
+      20000,
+      44050,
+      41000,
+      43000
+    ],
+    "mem_avail_bytes": 3311230976
+  },
+  "models": {
+    "qwen3-0.6b": {
+      "path": "models/qwen3-0.6b/model.gguf",
+      "sha256": "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14",
+      "threads": 4,
+      "n_prompt": 128,
+      "n_gen": 64,
+      "batch_size": 64,
+      "ctx_size": 512,
+      "kv_type": "f16",
+      "reps": 3,
+      "helix": {
+        "load_s": {
+          "raw": [
+            0.52,
+            0.52,
+            0.53
+          ],
+          "median": 0.52,
+          "mean": 0.52,
+          "std": 0.01
+        },
+        "ttft_s": {
+          "raw": [
+            0.86,
+            0.56,
+            0.63
+          ],
+          "median": 0.63,
+          "mean": 0.68,
+          "std": 0.16
+        },
+        "pp_tps": {
+          "raw": [
+            148.65,
+            226.73,
+            203.89
+          ],
+          "median": 203.89,
+          "mean": 193.09,
+          "std": 40.14
+        },
+        "tg_tps": {
+          "raw": [
+            34.74,
+            33.8,
+            33.8
+          ],
+          "median": 33.8,
+          "mean": 34.11,
+          "std": 0.54
+        },
+        "rss_mib": {
+          "raw": [
+            443.7,
+            443.5,
+            443.4
+          ],
+          "median": 443.5,
+          "mean": 443.53,
+          "std": 0.15
+        },
+        "pss_mib": {
+          "raw": [
+            441.4,
+            441.5,
+            441.5
+          ],
+          "median": 441.5,
+          "mean": 441.47,
+          "std": 0.06
+        },
+        "uss_mib": {
+          "raw": [
+            441.4,
+            441.4,
+            441.4
+          ],
+          "median": 441.4,
+          "mean": 441.4,
+          "std": 0.0
+        },
+        "cmd": "/tmp/bdna-baseline/helix --benchmark models/qwen3-0.6b/model.gguf --tokens 151644,872,198,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,151645,198,151644,77091,198,151667,271 --threads 4 --ctx-size 512 --batch-size 64 --max-tokens 65 --kernel vnni --kv-type f16"
+      },
+      "llama_bench": {
+        "cmd": "/home/sanjay/project/llama.cpp/build/bin/llama-bench -m models/qwen3-0.6b/model.gguf -t 4 -p 128 -n 64 -b 64 -ub 64 -ctk f16 -ctv f16 -ngl 0 -r 3 -o json",
+        "raw": [
+          {
+            "build_commit": "009a11332",
+            "build_number": 8737,
+            "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+            "gpu_info": "",
+            "backends": "CPU",
+            "model_filename": "models/qwen3-0.6b/model.gguf",
+            "model_type": "qwen3 0.6B Q4_K - Medium",
+            "model_size": 478268416,
+            "model_n_params": 751632384,
+            "n_batch": 64,
+            "n_ubatch": 64,
+            "n_threads": 4,
+            "cpu_mask": "0x0",
+            "cpu_strict": false,
+            "poll": 50,
+            "type_k": "f16",
+            "type_v": "f16",
+            "n_gpu_layers": 0,
+            "n_cpu_moe": 0,
+            "split_mode": "layer",
+            "main_gpu": 0,
+            "no_kv_offload": false,
+            "flash_attn": false,
+            "devices": "auto",
+            "tensor_split": "0.00",
+            "tensor_buft_overrides": "none",
+            "use_mmap": true,
+            "use_direct_io": false,
+            "embeddings": false,
+            "no_op_offload": 0,
+            "no_host": false,
+            "fit_target": 0,
+            "fit_min_ctx": 0,
+            "n_prompt": 128,
+            "n_gen": 0,
+            "n_depth": 0,
+            "test_time": "2026-12-29T06:48:13Z",
+            "avg_ns": 1064751975,
+            "stddev_ns": 31859915,
+            "avg_ts": 120.287549,
+            "stddev_ts": 3.597784,
+            "samples_ns": [
+              1033203661,
+              1096914575,
+              1064137690
+            ],
+            "samples_ts": [
+              123.887,
+              116.691,
+              120.285
+            ]
+          },
+          {
+            "build_commit": "009a11332",
+            "build_number": 8737,
+            "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+            "gpu_info": "",
+            "backends": "CPU",
+            "model_filename": "models/qwen3-0.6b/model.gguf",
+            "model_type": "qwen3 0.6B Q4_K - Medium",
+            "model_size": 478268416,
+            "model_n_params": 751632384,
+            "n_batch": 64,
+            "n_ubatch": 64,
+            "n_threads": 4,
+            "cpu_mask": "0x0",
+            "cpu_strict": false,
+            "poll": 50,
+            "type_k": "f16",
+            "type_v": "f16",
+            "n_gpu_layers": 0,
+            "n_cpu_moe": 0,
+            "split_mode": "layer",
+            "main_gpu": 0,
+            "no_kv_offload": false,
+            "flash_attn": false,
+            "devices": "auto",
+            "tensor_split": "0.00",
+            "tensor_buft_overrides": "none",
+            "use_mmap": true,
+            "use_direct_io": false,
+            "embeddings": false,
+            "no_op_offload": 0,
+            "no_host": false,
+            "fit_target": 0,
+            "fit_min_ctx": 0,
+            "n_prompt": 0,
+            "n_gen": 64,
+            "n_depth": 0,
+            "test_time": "2026-12-29T06:48:18Z",
+            "avg_ns": 1823239612,
+            "stddev_ns": 38663829,
+            "avg_ts": 35.112832,
+            "stddev_ts": 0.741304,
+            "samples_ns": [
+              1817460305,
+              1864467753,
+              1787790779
+            ],
+            "samples_ts": [
+              35.214,
+              34.3262,
+              35.7984
+            ]
+          }
+        ],
+        "pp_avg_tps": 120.29,
+        "pp_std_tps": 3.6,
+        "build_commit": "009a11332",
+        "build_number": 8737,
+        "tg_avg_tps": 35.11,
+        "tg_std_tps": 0.74
+      },
+      "speedup_pp_vs_llama": 1.69,
+      "speedup_tg_vs_llama": 0.96
+    },
+    "qwen3-1.7b": {
+      "path": "models/qwen3-1.7b/model.gguf",
+      "sha256": "72c5c3cb38fa32d5256e2fe30d03e7a64c6c79e668ad84057e3bd66e250b24fb",
+      "threads": 4,
+      "n_prompt": 128,
+      "n_gen": 32,
+      "batch_size": 64,
+      "ctx_size": 512,
+      "kv_type": "f16",
+      "reps": 2,
+      "helix": {
+        "load_s": {
+          "raw": [
+            1.44,
+            1.49
+          ],
+          "median": 1.46,
+          "mean": 1.46,
+          "std": 0.03
+        },
+        "ttft_s": {
+          "raw": [
+            1.64,
+            1.59
+          ],
+          "median": 1.62,
+          "mean": 1.62,
+          "std": 0.04
+        },
+        "pp_tps": {
+          "raw": [
+            77.94,
+            80.5
+          ],
+          "median": 79.22,
+          "mean": 79.22,
+          "std": 1.81
+        },
+        "tg_tps": {
+          "raw": [
+            14.41,
+            14.03
+          ],
+          "median": 14.22,
+          "mean": 14.22,
+          "std": 0.27
+        },
+        "rss_mib": {
+          "raw": [
+            1147.9,
+            1147.6
+          ],
+          "median": 1147.75,
+          "mean": 1147.75,
+          "std": 0.21
+        },
+        "pss_mib": {
+          "raw": [
+            1145.9,
+            1145.8
+          ],
+          "median": 1145.85,
+          "mean": 1145.85,
+          "std": 0.07
+        },
+        "uss_mib": {
+          "raw": [
+            1145.8,
+            1145.8
+          ],
+          "median": 1145.8,
+          "mean": 1145.8,
+          "std": 0.0
+        },
+        "cmd": "/tmp/bdna-baseline/helix --benchmark models/qwen3-1.7b/model.gguf --tokens 151644,872,198,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,32,5989,702,220,16,17,151645,198,151644,77091,198,151667,271 --threads 4 --ctx-size 512 --batch-size 64 --max-tokens 33 --kernel vnni --kv-type f16"
+      },
+      "llama_bench": {
+        "cmd": "/home/sanjay/project/llama.cpp/build/bin/llama-bench -m models/qwen3-1.7b/model.gguf -t 4 -p 128 -n 32 -b 64 -ub 64 -ctk f16 -ctv f16 -ngl 0 -r 2 -o json",
+        "raw": [
+          {
+            "build_commit": "009a11332",
+            "build_number": 8737,
+            "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+            "gpu_info": "",
+            "backends": "CPU",
+            "model_filename": "models/qwen3-1.7b/model.gguf",
+            "model_type": "qwen3 1.7B Q4_K - Medium",
+            "model_size": 1276487680,
+            "model_n_params": 2031739904,
+            "n_batch": 64,
+            "n_ubatch": 64,
+            "n_threads": 4,
+            "cpu_mask": "0x0",
+            "cpu_strict": false,
+            "poll": 50,
+            "type_k": "f16",
+            "type_v": "f16",
+            "n_gpu_layers": 0,
+            "n_cpu_moe": 0,
+            "split_mode": "layer",
+            "main_gpu": 0,
+            "no_kv_offload": false,
+            "flash_attn": false,
+            "devices": "auto",
+            "tensor_split": "0.00",
+            "tensor_buft_overrides": "none",
+            "use_mmap": true,
+            "use_direct_io": false,
+            "embeddings": false,
+            "no_op_offload": 0,
+            "no_host": false,
+            "fit_target": 0,
+            "fit_min_ctx": 0,
+            "n_prompt": 128,
+            "n_gen": 0,
+            "n_depth": 0,
+            "test_time": "2026-12-29T06:48:46Z",
+            "avg_ns": 2435386544,
+            "stddev_ns": 14727652,
+            "avg_ts": 52.559353,
+            "stddev_ts": 0.317845,
+            "samples_ns": [
+              2445800567,
+              2424972521
+            ],
+            "samples_ts": [
+              52.3346,
+              52.7841
+            ]
+          },
+          {
+            "build_commit": "009a11332",
+            "build_number": 8737,
+            "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+            "gpu_info": "",
+            "backends": "CPU",
+            "model_filename": "models/qwen3-1.7b/model.gguf",
+            "model_type": "qwen3 1.7B Q4_K - Medium",
+            "model_size": 1276487680,
+            "model_n_params": 2031739904,
+            "n_batch": 64,
+            "n_ubatch": 64,
+            "n_threads": 4,
+            "cpu_mask": "0x0",
+            "cpu_strict": false,
+            "poll": 50,
+            "type_k": "f16",
+            "type_v": "f16",
+            "n_gpu_layers": 0,
+            "n_cpu_moe": 0,
+            "split_mode": "layer",
+            "main_gpu": 0,
+            "no_kv_offload": false,
+            "flash_attn": false,
+            "devices": "auto",
+            "tensor_split": "0.00",
+            "tensor_buft_overrides": "none",
+            "use_mmap": true,
+            "use_direct_io": false,
+            "embeddings": false,
+            "no_op_offload": 0,
+            "no_host": false,
+            "fit_target": 0,
+            "fit_min_ctx": 0,
+            "n_prompt": 0,
+            "n_gen": 32,
+            "n_depth": 0,
+            "test_time": "2026-12-29T06:48:54Z",
+            "avg_ns": 2526517776,
+            "stddev_ns": 617268516,
+            "avg_ts": 13.055291,
+            "stddev_ts": 3.189615,
+            "samples_ns": [
+              2090043022,
+              2962992530
+            ],
+            "samples_ts": [
+              15.3107,
+              10.7999
+            ]
+          }
+        ],
+        "pp_avg_tps": 52.56,
+        "pp_std_tps": 0.32,
+        "build_commit": "009a11332",
+        "build_number": 8737,
+        "tg_avg_tps": 13.06,
+        "tg_std_tps": 3.19
+      },
+      "speedup_pp_vs_llama": 1.51,
+      "speedup_tg_vs_llama": 1.09
+    },
+    "qwen3-4b": {
+      "path": "models/qwen3-4b/model.gguf",
+      "sha256": "fbe1d5edd4ce802ae3ae7c7e4ab7d09789d697fdac1fc7929f8df4ca3c41bae3",
+      "threads": 4,
+      "n_prompt": 28,
+      "n_gen": 32,
+      "batch_size": 32,
+      "ctx_size": 256,
+      "kv_type": "f16",
+      "reps": 2,
+      "helix": {
+        "load_s": {
+          "raw": [
+            7.84,
+            5.18
+          ],
+          "median": 6.51,
+          "mean": 6.51,
+          "std": 1.88
+        },
+        "ttft_s": {
+          "raw": [
+            1.81,
+            1.19
+          ],
+          "median": 1.5,
+          "mean": 1.5,
+          "std": 0.44
+        },
+        "pp_tps": {
+          "raw": [
+            14.95,
+            22.69
+          ],
+          "median": 18.82,
+          "mean": 18.82,
+          "std": 5.47
+        },
+        "tg_tps": {
+          "raw": [
+            6.95,
+            5.17
+          ],
+          "median": 6.06,
+          "mean": 6.06,
+          "std": 1.26
+        },
+        "rss_mib": {
+          "raw": [
+            2800.1,
+            2826.8
+          ],
+          "median": 2813.45,
+          "mean": 2813.45,
+          "std": 18.88
+        },
+        "pss_mib": {
+          "raw": [
+            2798.8,
+            2825.4
+          ],
+          "median": 2812.1,
+          "mean": 2812.1,
+          "std": 18.81
+        },
+        "uss_mib": {
+          "raw": [
+            2798.8,
+            2825.4
+          ],
+          "median": 2812.1,
+          "mean": 2812.1,
+          "std": 18.81
+        },
+        "cmd": "/tmp/bdna-baseline/helix --benchmark models/qwen3-4b/model.gguf --tokens 151644,872,198,32,5989,702,220,16,17,39714,323,19036,220,20,13,2585,1657,6896,30,151645,198,151644,77091,198,151667,271,151668 --threads 4 --ctx-size 256 --batch-size 32 --max-tokens 33 --kernel vnni --kv-type f16"
+      },
+      "llama_bench": {
+        "cmd": "/home/sanjay/project/llama.cpp/build/bin/llama-bench -m models/qwen3-4b/model.gguf -t 4 -p 28 -n 32 -b 32 -ub 32 -ctk f16 -ctv f16 -ngl 0 -r 2 -o json",
+        "raw": [
+          {
+            "build_commit": "009a11332",
+            "build_number": 8737,
+            "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+            "gpu_info": "",
+            "backends": "CPU",
+            "model_filename": "models/qwen3-4b/model.gguf",
+            "model_type": "qwen3 4B Q4_K - Medium",
+            "model_size": 2491323904,
+            "model_n_params": 4022468096,
+            "n_batch": 32,
+            "n_ubatch": 32,
+            "n_threads": 4,
+            "cpu_mask": "0x0",
+            "cpu_strict": false,
+            "poll": 50,
+            "type_k": "f16",
+            "type_v": "f16",
+            "n_gpu_layers": 0,
+            "n_cpu_moe": 0,
+            "split_mode": "layer",
+            "main_gpu": 0,
+            "no_kv_offload": false,
+            "flash_attn": false,
+            "devices": "auto",
+            "tensor_split": "0.00",
+            "tensor_buft_overrides": "none",
+            "use_mmap": true,
+            "use_direct_io": false,
+            "embeddings": false,
+            "no_op_offload": 0,
+            "no_host": false,
+            "fit_target": 0,
+            "fit_min_ctx": 0,
+            "n_prompt": 28,
+            "n_gen": 0,
+            "n_depth": 0,
+            "test_time": "2026-12-29T06:49:56Z",
+            "avg_ns": 2176458668,
+            "stddev_ns": 328310330,
+            "avg_ts": 13.012988,
+            "stddev_ts": 1.962959,
+            "samples_ns": [
+              2408609125,
+              1944308212
+            ],
+            "samples_ts": [
+              11.625,
+              14.401
+            ]
+          },
+          {
+            "build_commit": "009a11332",
+            "build_number": 8737,
+            "cpu_info": "11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz",
+            "gpu_info": "",
+            "backends": "CPU",
+            "model_filename": "models/qwen3-4b/model.gguf",
+            "model_type": "qwen3 4B Q4_K - Medium",
+            "model_size": 2491323904,
+            "model_n_params": 4022468096,
+            "n_batch": 32,
+            "n_ubatch": 32,
+            "n_threads": 4,
+            "cpu_mask": "0x0",
+            "cpu_strict": false,
+            "poll": 50,
+            "type_k": "f16",
+            "type_v": "f16",
+            "n_gpu_layers": 0,
+            "n_cpu_moe": 0,
+            "split_mode": "layer",
+            "main_gpu": 0,
+            "no_kv_offload": false,
+            "flash_attn": false,
+            "devices": "auto",
+            "tensor_split": "0.00",
+            "tensor_buft_overrides": "none",
+            "use_mmap": true,
+            "use_direct_io": false,
+            "embeddings": false,
+            "no_op_offload": 0,
+            "no_host": false,
+            "fit_target": 0,
+            "fit_min_ctx": 0,
+            "n_prompt": 0,
+            "n_gen": 32,
+            "n_depth": 0,
+            "test_time": "2026-12-29T06:50:07Z",
+            "avg_ns": 5327364433,
+            "stddev_ns": 225654543,
+            "avg_ts": 6.012116,
+            "stddev_ts": 0.254659,
+            "samples_ns": [
+              5167802575,
+              5486926291
+            ],
+            "samples_ts": [
+              6.19219,
+              5.83204
+            ]
+          }
+        ],
+        "pp_avg_tps": 13.01,
+        "pp_std_tps": 1.96,
+        "build_commit": "009a11332",
+        "build_number": 8737,
+        "tg_avg_tps": 6.01,
+        "tg_std_tps": 0.25
+      },
+      "speedup_pp_vs_llama": 1.45,
+      "speedup_tg_vs_llama": 1.01
+    }
+  },
+  "host_after": {
+    "cpu0_freq_khz": "1300000",
+    "governor": "powersave",
+    "temps_mc": [
+      50000,
+      20000,
+      46050,
+      49000,
+      49000
+    ],
+    "mem_avail_bytes": 4108447744
+  }
+}

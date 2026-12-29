@@ -1,0 +1,24 @@
+{
+  "duration_sec": 30.03,
+  "ok_requests": 93,
+  "expected_404": 93,
+  "unexpected_errors": 0,
+  "rps": 3.1,
+  "p50_ms": 319.2,
+  "p95_ms": 345.9,
+  "p99_ms": 351.2,
+  "rss_final_mib": 419.6,
+  "rss_samples_mib": [
+    419.6,
+    419.6,
+    419.6,
+    419.6,
+    419.6,
+    419.6,
+    419.6,
+    419.6,
+    419.6
+  ],
+  "kv_used_blocks": 0,
+  "note": "Local short soak only; 24-hour soak test (86400s) NOT RUN on dev laptop."
+}
