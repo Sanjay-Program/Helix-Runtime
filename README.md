@@ -10,9 +10,91 @@ Helix Runtime (formerly BDNA) executes pretrained `Qwen3` GGUF models directly o
 [![C17](https://img.shields.io/badge/C-17-lightgrey.svg)](CMakeLists.txt)
 [![Version](https://img.shields.io/badge/version-0.1.0--experimental-orange.svg)](CHANGELOG.md)
 
-> **Status:** Experimental systems-engineering runtime (`v0.1.0-experimental`, Helix 3.4 architecture). Verified on `Qwen3-0.6B`, `Qwen3-1.7B`, and `Qwen3-4B` (`Q4_K_M` GGUF) plus historical `TinyStories` / `SmolLM-135M` checkpoints. Not a production multi-tenant serving engine; see [Known limitations](#known-limitations).
+> **Status:** Experimental systems-engineering runtime (`4.2.0-alpha.1` platform / `v0.1.0-experimental` CMake package). Verified on `Qwen3-0.6B`, `Qwen3-1.7B`, and `Qwen3-4B` (`Q4_K_M` GGUF) plus historical `TinyStories` / `SmolLM-135M` checkpoints. Not a production multi-tenant serving engine; see [Known limitations](#known-limitations).
 
 [Quickstart](#quickstart) · [Benchmarks](#verified-benchmarks) · [Models](#supported-models) · [Architecture](#architecture) · [CLI](#cli-reference) · [Security](#security) · [Docs](docs/index.md) · [Commercial & Acquisition](ACQUISITION.md)
+
+## Quickstart (Local Model Runner & Daemon — Helix 4.2)
+
+```bash
+# 1. Build & install into ~/.local/bin (non-root)
+./scripts/install.sh
+
+# 2. Register a verified local GGUF or pull from catalog
+helix create qwen3:0.6b --from /path/to/Qwen3-0.6B-Q4_K_M.gguf
+# or: helix pull qwen3:0.6b
+
+# 3. Start an interactive multi-turn chat (auto-starts daemon)
+helix run qwen3:0.6b
+
+# 4. Manage daemon & loaded models
+helix serve --host 127.0.0.1 --port 11434
+helix ps
+helix stop qwen3:0.6b
+```
+
+See [CLI Reference](docs/cli/CLI_REFERENCE.md), [OpenAI Compatibility](docs/api/OPENAI_COMPATIBILITY.md), and [Installation](docs/deployment/INSTALLATION.md).
+
+### All Helix 4.2 Commands
+
+```bash
+# Version & configuration
+helix --version
+helix config show
+helix config set port 11434
+helix config set keep_alive_sec 300
+
+# Model management (~/.helix/)
+helix list                                              # list installed models + verified catalog
+helix models                                            # alias for list
+helix create qwen3:0.6b --from /path/to/model.gguf      # validate GGUF, SHA-256 dedup, register
+helix pull qwen3:0.6b                                   # resumable download + SHA-256 check
+helix show qwen3:0.6b                                   # manifest metadata & digest
+helix rm qwen3:0.6b                                     # safe delete (blocked if loaded)
+
+# Interactive & one-shot inference (daemon-backed, keeps model warm)
+helix run qwen3:0.6b                                    # multi-turn chat: /help /clear /info /save /exit
+helix run qwen3:0.6b --prompt "Explain KV caching."     # one-shot through daemon
+
+# Persistent daemon hosting (Ollama + OpenAI compatible API on :11434)
+helix serve                                             # start background daemon on 127.0.0.1:11434
+helix serve --foreground                                # run in foreground with JSON logs
+helix serve --host 0.0.0.0 --port 11434                 # bind network interface (configure API keys!)
+helix daemon start|stop|status                          # manage daemon via PID/flock
+helix ps                                                # inspect loaded model, state, backend, RSS, reuses
+helix stop qwen3:0.6b                                   # unload model from RAM
+helix status                                            # daemon health + active model summary
+```
+
+```python
+# Real Python OpenAI SDK compatibility (verified with openai 2.53.0)
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:11434/v1", api_key="helix-local")
+resp = client.chat.completions.create(
+    model="qwen3:0.6b",
+    messages=[{"role": "user", "content": "Explain machine learning concisely."}],
+)
+print(resp.choices[0].message.content)
+```
+
+### Is Helix Faster & Lower Compute Than `llama.cpp` / Ollama?
+
+**Short answer:** **Yes on prompt processing (prefill), RAM footprint, and repeated-request compute; roughly tied to modestly faster on single-token decode.** It is **not** universally better than `llama.cpp` / Ollama yet.
+
+- **Latest same-session validation ([helix41_validation.json](benchmarks/results/helix41_validation.json), i3-1125G4, `powersave` `1.24–1.30 GHz`, 4T, `f16` KV vs `llama-bench` `009a11332`):**
+  - `Qwen3-0.6B` (`pp128 tg64`): Prefill **1.69× faster** (`203.9` vs `120.3 tok/s`), Decode **0.96×** (`33.8` vs `35.1 tok/s`), Peak RSS `443.5 MiB`.
+  - `Qwen3-1.7B` (`pp128 tg32`): Prefill **1.51× faster** (`79.2` vs `52.6 tok/s`), Decode **1.09× faster** (`14.2` vs `13.1 tok/s`), Peak RSS `1147.8 MiB`.
+  - `Qwen3-4B` (`pp28 tg32`): Prefill **1.45× faster** (`18.8` vs `13.0 tok/s`), Decode **1.01×** (`6.06` vs `6.01 tok/s`), Peak RSS `2813.5 MiB`.
+- **Higher-clock runs ([helix34_results.json](benchmarks/results/helix34_results.json)):** **1.52×–2.05×** faster prefill and **1.09×–1.22×** faster decode; adaptive speculative decoding adds **1.36×–2.48×** on repetitive/JSON/code workloads with zero extra model RAM.
+- **Lower RAM & wasted compute:**
+  - Pure C17 daemon with zero Python/Go/GPU runtime overhead (`~424 MiB` RSS for `Qwen3-0.6B` resident; early 2T baseline used `419.5 MiB` vs `746.8 MiB` for `llama.cpp`).
+  - Dynamic KV-cache saves **87.5%** initial KV RAM at `ctx=2048` and **93.75%** at `ctx=4096`.
+  - Persistent daemon keeps the model warm across prompts (`544 ms` load saved per request; warm OpenAI SDK streaming request completed in **`321 ms`** vs `999 ms` cold auto-load).
+  - Direct AVX-512 VNNI `p16` panels reduce redundant unpacking during prefill.
+- **Where `llama.cpp` / Ollama are still better:** broader model catalog (hundreds of architectures vs verified Qwen3 `0.6B`/`1.7B`/`4B`), GPU support, AMD/ARM hardware testing, true multi-sequence continuous batching (Helix 4.2 serializes active turns via `gen_mu`; planned for Helix 4.3), and production ecosystem maturity.
+
+---
 
 ---
 
