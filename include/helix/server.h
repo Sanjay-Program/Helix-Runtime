@@ -29,6 +29,11 @@ typedef struct {
     helix_kv_type_t kv_type;        /* default: HELIX_KV_F16 */
     helix_attn_mode_t attn_mode;    /* default: HELIX_ATTN_ONLINE */
     int disable_repack;
+    /* Helix 4.2 persistent daemon options */
+    const char* helix_home;         /* default: ~/.helix or $HELIX_HOME */
+    int keep_alive_sec;             /* default: 300 (0 = keep loaded until stopped) */
+    uint64_t memory_limit_mb;       /* default: 0 (no cap) */
+    int daemon_mode;                /* 1 = use registry + PID/lock + management API */
 } helix_server_cfg_t;
 
 #ifdef __cplusplus

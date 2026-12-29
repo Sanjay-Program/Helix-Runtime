@@ -3,6 +3,7 @@
 #include "bdna_gguf.h"
 #include "bdna_qwen3.h"
 #include "bdna_qwen_quant.h"
+#include "helix_platform_cli.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -664,6 +665,8 @@ static int cmd_test_model(const char* path, const cli_opts_t* o) {
 
 int main(int argc, char** argv) {
     if (argc < 2) { usage(stderr); return 1; }
+    int prc = 0;
+    if (helix_platform_cli_dispatch(argc, argv, &prc)) return prc;
     const char* cmd = argv[1];
     if (strcmp(cmd, "help") == 0 || strcmp(cmd, "--help") == 0 || strcmp(cmd, "-h") == 0) { usage(stdout); return 0; }
     if (strcmp(cmd, "info") == 0) return cmd_info();

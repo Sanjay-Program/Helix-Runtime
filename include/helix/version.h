@@ -2,9 +2,9 @@
 #define HELIX_VERSION_H
 
 #define HELIX_VERSION_MAJOR 4
-#define HELIX_VERSION_MINOR 0
+#define HELIX_VERSION_MINOR 2
 #define HELIX_VERSION_PATCH 0
-#define HELIX_VERSION_STRING "4.0.0-alpha.1"
+#define HELIX_VERSION_STRING "4.2.0-alpha.1"
 
 /* ABI compatibility integer: incremented on breaking changes to include/helix headers. */
 #define HELIX_ABI_VERSION 1

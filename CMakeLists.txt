@@ -111,6 +111,9 @@ set(BDNA_CORE_SRC
     src/runtime/helix_runtime.c
     src/scheduler/kv_paged.c
     src/scheduler/batch_scheduler.c
+    src/platform/helix_registry.c
+    src/platform/helix_model_mgr.c
+    src/platform/helix_client.c
 )
 
 # Static library
@@ -209,6 +212,14 @@ if(BDNA_BUILD_TESTS)
     add_executable(test_scheduler tests/test_scheduler.c)
     target_link_libraries(test_scheduler PRIVATE bdna_static m pthread)
     add_test(NAME scheduler COMMAND test_scheduler)
+
+    add_executable(test_registry tests/test_registry.c)
+    target_link_libraries(test_registry PRIVATE bdna_static m pthread)
+    add_test(NAME registry COMMAND test_registry)
+
+    add_executable(test_model_mgr tests/test_model_mgr.c)
+    target_link_libraries(test_model_mgr PRIVATE bdna_static m pthread)
+    add_test(NAME model_mgr COMMAND test_model_mgr)
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -403,7 +414,7 @@ if(BDNA_BUILD_EXAMPLES)
     target_link_libraries(example_pipeline bdna_static)
 endif()
 
-add_executable(helix src/cli/helix_cli.c)
+add_executable(helix src/cli/helix_cli.c src/cli/helix_platform_cli.c)
 target_link_libraries(helix PRIVATE bdna_static m pthread)
 
 add_executable(helix-server server/helix_server.c)
