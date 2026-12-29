@@ -293,6 +293,10 @@ if(BDNA_BUILD_TESTS)
     target_link_libraries(test_moe_e2e PRIVATE bdna_static m pthread)
     add_test(NAME moe_e2e COMMAND test_moe_e2e)
 
+    add_executable(test_dist_multiproc tests/test_dist_multiproc.c)
+    target_link_libraries(test_dist_multiproc PRIVATE bdna_static m pthread)
+    add_test(NAME dist_multiproc COMMAND test_dist_multiproc)
+
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME python_api
@@ -440,6 +444,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             test_dist_runtime
             test_st_e2e
             test_moe_e2e
+            test_dist_multiproc
             test_unification
             test_benchmark
             test_universal)
