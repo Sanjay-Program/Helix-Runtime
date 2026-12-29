@@ -1,0 +1,10 @@
+{
+  "version": "5.0-mb2",
+  "model": "models/qwen3-0.6b/model.gguf",
+  "gen_steps": 8,
+  "modes": {
+    "cpu": {"load_ms":578.6,"pp_tps":124.36,"tg_tps":32.22,"ttft_ms":201.0,"rss_mib":453.4,"top1":785,"cos":1.000000,"gpu_ops":0,"cpu_ops":0},
+    "vulkan": {"load_ms":1470.7,"pp_tps":35.08,"tg_tps":6.24,"ttft_ms":712.7,"rss_mib":740.5,"top1":785,"cos":0.997628,"max_err":1.8565,"gpu_ops":2192,"submits":680,"fences":680,"cpu_ops":0,"upload_bytes":405433344,"download_bytes":26882048,"alloc_count":253,"gpu_disp_ms":1763.2,"gpu_xfer_ms":8.3,"persist_bytes":390720512,"mem_mgr_persist":390720512,"dedicated_vram_bytes":0,"shared_heap_bytes":5952820224,"ext_mem_host":1,"ext_mem_budget":1,"ext_push_desc":1,"ext_timeline_sem":1},
+    "hybrid": {"load_ms":361.3,"pp_tps":208.76,"tg_tps":34.20,"ttft_ms":119.8,"rss_mib":480.0,"top1":785,"cos":1.000000,"max_err":0.0000,"gpu_ops":0,"submits":0,"fences":0,"cpu_ops":0,"planner_gpu":0,"planner_cpu":1,"gpu_disp_ms":0.0,"gpu_xfer_ms":0.0,"persist_bytes":0}
+  }
+}

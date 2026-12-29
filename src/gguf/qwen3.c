@@ -1849,6 +1849,8 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
     int can_q8_h = ((c->hidden_size % BDNA_GGML_QK_K) == 0);
     int can_q8_q = ((c->q_dim % BDNA_GGML_QK_K) == 0);
     int can_q8_f = ((c->intermediate_size % BDNA_GGML_QK_K) == 0);
+    const char* fn_env = getenv("HELIX_VK_FUSED_NORM");
+    int use_vk_fused_norm = (fn_env && fn_env[0] == '1');
 
     for (int l = 0; l < c->n_layers; l++) {
         const qwen3_layer_t* ly = &m->layers[l];
@@ -1858,7 +1860,7 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
             { ly->attn_k->type, ly->vk_k, m->k, (uint32_t)ly->attn_k->dims[1], (uint32_t)ly->attn_k->dims[0], 1u },
             { ly->attn_v->type, ly->vk_v, m->v, (uint32_t)ly->attn_v->dims[1], (uint32_t)ly->attn_v->dims[0], 1u },
         };
-        if (m->vk_ctx && m->gpu_mode == BDNA_GPU_VULKAN &&
+        if (use_vk_fused_norm && m->vk_ctx && m->gpu_mode == BDNA_GPU_VULKAN &&
             ly->vk_attn_norm && ly->vk_q && ly->vk_k && ly->vk_v &&
             helix_vk_rmsnorm_qkv_chain(m->vk_ctx, m->x, ly->vk_attn_norm, c->rms_norm_eps,
                                        (uint32_t)c->hidden_size, 1u, qkv_vk, 3u) == HELIX_OK) {
@@ -1902,7 +1904,7 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
         for (int i = 0; i < c->hidden_size; i++) m->x[i] += m->xb[i];
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_o += tp1 - tp0; tp0 = tp1; }
 
-        if (m->vk_ctx && m->gpu_mode == BDNA_GPU_VULKAN &&
+        if (use_vk_fused_norm && m->vk_ctx && m->gpu_mode == BDNA_GPU_VULKAN &&
             ly->vk_ffn_norm && ly->vk_gate && ly->vk_up && ly->vk_down &&
             helix_vk_rmsnorm_ffn_chain(m->vk_ctx, m->x, ly->vk_ffn_norm, c->rms_norm_eps,
                                        (uint32_t)c->hidden_size, (uint32_t)c->intermediate_size, 1u,
