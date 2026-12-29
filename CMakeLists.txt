@@ -130,6 +130,7 @@ set(BDNA_CORE_SRC
     src/quant/quant_registry.c
     src/backend/mem_manager.c
     src/graph/exec_planner.c
+    src/format/model_format.c
 )
 
 # Static library
@@ -253,6 +254,11 @@ if(BDNA_BUILD_TESTS)
     target_link_libraries(test_helix50_foundation PRIVATE bdna_static m pthread ${CMAKE_DL_LIBS})
     add_test(NAME helix50_foundation COMMAND test_helix50_foundation)
     set_tests_properties(helix50_foundation PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+    add_executable(test_model_format tests/test_model_format.c)
+    target_link_libraries(test_model_format PRIVATE bdna_static m pthread ${CMAKE_DL_LIBS})
+    add_test(NAME model_format COMMAND test_model_format)
+    set_tests_properties(model_format PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -394,6 +400,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             test_scikit
             test_vulkan_qwen3
             test_helix50_foundation
+            test_model_format
             test_unification
             test_benchmark
             test_universal)
