@@ -136,6 +136,7 @@ set(BDNA_CORE_SRC
     src/scheduler/kv_prefix.c
     src/scheduler/kv_mla.c
     src/moe/moe_engine.c
+    src/dist/dist_runtime.c
 )
 
 # Static library
@@ -277,6 +278,10 @@ if(BDNA_BUILD_TESTS)
     add_executable(test_moe_engine tests/test_moe_engine.c)
     target_link_libraries(test_moe_engine PRIVATE bdna_static m pthread)
     add_test(NAME moe_engine COMMAND test_moe_engine)
+
+    add_executable(test_dist_runtime tests/test_dist_runtime.c)
+    target_link_libraries(test_dist_runtime PRIVATE bdna_static m pthread)
+    add_test(NAME dist_runtime COMMAND test_dist_runtime)
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -422,6 +427,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             test_arch_graph
             test_kv_advanced
             test_moe_engine
+            test_dist_runtime
             test_unification
             test_benchmark
             test_universal)
