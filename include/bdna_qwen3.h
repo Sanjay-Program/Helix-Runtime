@@ -150,6 +150,36 @@ void bdna_qwen3_gpu_stats(const bdna_qwen3_model_t* model,
                           double* out_xfer_ms, uint64_t* out_persist_bytes,
                           uint64_t* out_cpu_ops);
 
+/* Helix 5.0 Milestone B.2: Detailed GPU + planner + memory-manager telemetry. */
+typedef struct {
+    int active;
+    int dev_lost;
+    const char* device_name;
+    uint64_t ops;
+    uint64_t submits;
+    uint64_t fences;
+    uint64_t cpu_fallback_ops;
+    uint64_t planner_gpu_choices;
+    uint64_t planner_cpu_choices;
+    uint64_t upload_bytes;
+    uint64_t download_bytes;
+    uint64_t alloc_count;
+    uint64_t persist_bytes;
+    uint64_t dedicated_vram_bytes;
+    uint64_t shared_heap_bytes;
+    uint64_t mem_mgr_persist_used;
+    uint64_t mem_mgr_host_used;
+    double dispatch_ms;
+    double xfer_ms;
+    int ext_mem_host;
+    int ext_mem_budget;
+    int ext_push_desc;
+    int ext_timeline_sem;
+} bdna_qwen3_gpu_stats_v2_t;
+
+void bdna_qwen3_gpu_stats_v2(const bdna_qwen3_model_t* model, bdna_qwen3_gpu_stats_v2_t* out);
+void bdna_qwen3_inject_gpu_fault(bdna_qwen3_model_t* model); /* test-only fault injection */
+
 /* Inference */
 void bdna_qwen3_reset(bdna_qwen3_model_t* model);
 int bdna_qwen3_pos(const bdna_qwen3_model_t* model);

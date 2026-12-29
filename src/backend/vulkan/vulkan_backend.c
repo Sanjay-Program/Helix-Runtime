@@ -102,6 +102,7 @@ typedef struct {
     uint8_t _pad[4096]; /* generous padding for limits + sparseProperties */
 } VkPhysicalDeviceProperties;
 
+typedef struct { char extensionName[256]; uint32_t specVersion; } VkExtensionProperties;
 typedef struct {
     VkFlags queueFlags; uint32_t queueCount, timestampValidBits;
     uint32_t gx, gy, gz;
@@ -226,13 +227,26 @@ typedef struct {
     void* x_map;
     void* y_map;
     size_t x_cap, y_cap;
-    VkDescriptorSet q_ds;
+    VkDescriptorSet q_ds[HELIX_VK_MAX_BATCH_OPS];
     VkCommandBuffer q_cb;
     VkFence q_fence;
 
-    /* Telemetry */
+    /* Queried device extension flags & honest memory split */
+    int ext_mem_host;
+    int ext_mem_budget;
+    int ext_push_desc;
+    int ext_timeline_sem;
+    uint64_t dedicated_vram_bytes;
+    uint64_t shared_heap_bytes;
+
+    /* Telemetry v2 */
     uint64_t persist_bytes;
     uint64_t q_ops;
+    uint64_t q_submits;
+    uint64_t q_fences;
+    uint64_t q_upload_bytes;
+    uint64_t q_download_bytes;
+    uint64_t q_alloc_count;
     double q_dispatch_ms;
     double q_xfer_ms;
 
@@ -243,6 +257,7 @@ typedef struct {
     void     (*get_props)(VkPhysicalDevice, VkPhysicalDeviceProperties*);
     void     (*get_mem_props)(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties*);
     void     (*get_qfams)(VkPhysicalDevice, uint32_t*, VkQueueFamilyProperties*);
+    VkResult (*enum_dev_exts)(VkPhysicalDevice, const char*, uint32_t*, VkExtensionProperties*);
     VkResult (*create_dev)(VkPhysicalDevice, const VkDeviceCreateInfo*, const void*, VkDevice*);
     void     (*destroy_dev)(VkDevice, const void*);
     void     (*get_queue)(VkDevice, uint32_t, uint32_t, VkQueue*);
@@ -316,6 +331,7 @@ static int load_vk_inst_fns(vk_state_t* v, PFN_vkGetInstanceProcAddr gipa) {
     LI(get_props,     "vkGetPhysicalDeviceProperties");
     LI(get_mem_props, "vkGetPhysicalDeviceMemoryProperties");
     LI(get_qfams,     "vkGetPhysicalDeviceQueueFamilyProperties");
+    v->enum_dev_exts = (void*)gipa(v->inst, "vkEnumerateDeviceExtensionProperties");
     LI(create_dev,    "vkCreateDevice");
     LI(destroy_dev,   "vkDestroyDevice");
     LI(get_queue,     "vkGetDeviceQueue");
@@ -571,12 +587,44 @@ helix_status_t helix_vk_ctx_open(helix_bk_ctx_t** out, char* err, size_t err_cap
                 if (cr != VK_SUCCESS) fprintf(stderr, "[vk] create_cp quant[%d] failed: %d\n", k, (int)cr);
             }
         }
-        VkDescriptorSetAllocateInfo dsai = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, v->dpool, 1, &v->dsl_q };
-        v->alloc_ds(v->dev, &dsai, &v->q_ds);
+        VkDescriptorSetLayout dsls[HELIX_VK_MAX_BATCH_OPS];
+        for (int i = 0; i < HELIX_VK_MAX_BATCH_OPS; i++) dsls[i] = v->dsl_q;
+        VkDescriptorSetAllocateInfo dsai = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, v->dpool, HELIX_VK_MAX_BATCH_OPS, dsls };
+        v->alloc_ds(v->dev, &dsai, v->q_ds);
         VkCommandBufferAllocateInfo cbai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, v->cpool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1 };
         v->alloc_cb(v->dev, &cbai, &v->q_cb);
         VkFenceCreateInfo fci = { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, NULL, 0 };
         v->create_fence(v->dev, &fci, NULL, &v->q_fence);
+    }
+
+    /* Probe real device extensions and separate dedicated VRAM vs shared iGPU heap. */
+    if (v->enum_dev_exts) {
+        uint32_t ec = 0;
+        if (v->enum_dev_exts(v->phys, NULL, &ec, NULL) == VK_SUCCESS && ec > 0) {
+            if (ec > 512) ec = 512;
+            VkExtensionProperties* exts = (VkExtensionProperties*)calloc(ec, sizeof(*exts));
+            if (exts && v->enum_dev_exts(v->phys, NULL, &ec, exts) == VK_SUCCESS) {
+                for (uint32_t i = 0; i < ec; i++) {
+                    if (strcmp(exts[i].extensionName, "VK_EXT_external_memory_host") == 0) v->ext_mem_host = 1;
+                    else if (strcmp(exts[i].extensionName, "VK_EXT_memory_budget") == 0) v->ext_mem_budget = 1;
+                    else if (strcmp(exts[i].extensionName, "VK_KHR_push_descriptor") == 0) v->ext_push_desc = 1;
+                    else if (strcmp(exts[i].extensionName, "VK_KHR_timeline_semaphore") == 0) v->ext_timeline_sem = 1;
+                }
+            }
+            free(exts);
+        }
+    }
+    uint64_t best_heap = 0;
+    for (uint32_t h = 0; h < v->mem_props.memoryHeapCount; h++) {
+        if ((v->mem_props.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL) &&
+            v->mem_props.memoryHeaps[h].size > best_heap) {
+            best_heap = v->mem_props.memoryHeaps[h].size;
+        }
+    }
+    if (v->props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DGPU) {
+        v->dedicated_vram_bytes = best_heap;
+    } else if (v->props.deviceType == VK_PHYSICAL_DEVICE_TYPE_IGPU) {
+        v->shared_heap_bytes = best_heap;
     }
 
     struct helix_bk_ctx_vk* c = (struct helix_bk_ctx_vk*)calloc(1, sizeof(*c));
@@ -829,6 +877,12 @@ int helix_vk_ctx_device_lost(const helix_bk_ctx_t* ctx) {
     return v ? v->dev_lost : 0;
 }
 
+void helix_vk_inject_device_lost(helix_bk_ctx_t* ctx) {
+    if (!ctx) return;
+    vk_state_t* v = ((struct helix_bk_ctx_vk*)ctx)->vk;
+    if (v) v->dev_lost = 1;
+}
+
 helix_status_t helix_vk_alloc_scratch(helix_bk_ctx_t* ctx, size_t max_x_bytes, size_t max_y_bytes) {
     if (!ctx) return HELIX_ERR_INVALID;
     vk_state_t* v = ((struct helix_bk_ctx_vk*)ctx)->vk;
@@ -887,53 +941,81 @@ helix_status_t helix_vk_upload_persist(helix_bk_ctx_t* ctx, const void* src, siz
     if (padded > bytes) memset((uint8_t*)p + bytes, 0, padded - bytes);
     v->unmap_mem(v->dev, b->mem);
     v->persist_bytes += padded;
+    v->q_alloc_count++;
+    v->q_upload_bytes += bytes;
     return HELIX_OK;
 }
 
-helix_status_t helix_vk_qmatmul_persist(helix_bk_ctx_t* ctx, uint32_t ggml_type,
-                                        helix_bk_buf_t* w_buf,
-                                        const float* x, float* y,
-                                        uint32_t rows, uint32_t cols, uint32_t n_tok) {
-    if (!ctx || !w_buf || !x || !y || rows == 0 || cols == 0 || n_tok == 0) return HELIX_ERR_INVALID;
+helix_status_t helix_vk_qmatmul_batch_same_x(helix_bk_ctx_t* ctx,
+                                             const float* x, size_t x_bytes,
+                                             const helix_vk_qop_t* ops, uint32_t n_ops) {
+    if (!ctx || !x || x_bytes == 0 || !ops || n_ops == 0 || n_ops > HELIX_VK_MAX_BATCH_OPS) {
+        return HELIX_ERR_INVALID;
+    }
     vk_state_t* v = ((struct helix_bk_ctx_vk*)ctx)->vk;
-    if (!v || v->dev_lost) return HELIX_ERR_IO;
-    VkPipeline pipe = qpipe_for_type(v, ggml_type);
-    if (!pipe || !v->q_ds || !v->q_cb || !v->q_fence) return HELIX_ERR_UNSUPPORTED;
+    if (!v || v->dev_lost || !v->q_cb || !v->q_fence) return HELIX_ERR_IO;
 
-    size_t x_bytes = (size_t)n_tok * cols * sizeof(float);
-    size_t y_bytes = (size_t)n_tok * rows * sizeof(float);
-    if (x_bytes > v->x_cap || y_bytes > v->y_cap) {
-        helix_status_t ast = helix_vk_alloc_scratch(ctx, x_bytes, y_bytes);
+    /* Compute non-overlapping output slices inside persistent y_buf. */
+    size_t y_off[HELIX_VK_MAX_BATCH_OPS];
+    size_t y_sz[HELIX_VK_MAX_BATCH_OPS];
+    VkPipeline pipes[HELIX_VK_MAX_BATCH_OPS];
+    size_t total_y = 0;
+    for (uint32_t i = 0; i < n_ops; i++) {
+        if (!ops[i].w_buf || !ops[i].y || ops[i].rows == 0 || ops[i].cols == 0 || ops[i].n_tok == 0) {
+            return HELIX_ERR_INVALID;
+        }
+        pipes[i] = qpipe_for_type(v, ops[i].ggml_type);
+        if (!pipes[i] || !v->q_ds[i]) return HELIX_ERR_UNSUPPORTED;
+        size_t sz = (size_t)ops[i].n_tok * ops[i].rows * sizeof(float);
+        /* Align slice start to 256 bytes (satisfies minStorageBufferOffsetAlignment on all GPUs). */
+        size_t aligned_off = (total_y + 255u) & ~(size_t)255u;
+        y_off[i] = aligned_off;
+        y_sz[i] = sz;
+        total_y = aligned_off + sz;
+    }
+    if (x_bytes > v->x_cap || total_y > v->y_cap) {
+        size_t new_x = x_bytes > v->x_cap ? x_bytes : v->x_cap;
+        size_t new_y = total_y > v->y_cap ? total_y : v->y_cap;
+        helix_status_t ast = helix_vk_alloc_scratch(ctx, new_x, new_y);
         if (ast != HELIX_OK) return ast;
+        v->q_alloc_count++;
     }
 
     double t0 = vk_now_ms();
     memcpy(v->x_map, x, x_bytes);
     double t1 = vk_now_ms();
 
-    struct helix_bk_buf_vk* wb = (struct helix_bk_buf_vk*)w_buf;
-    VkDescriptorBufferInfo bi[3] = {
-        { wb->buf, 0, wb->bytes },
-        { v->x_buf, 0, x_bytes },
-        { v->y_buf, 0, y_bytes },
-    };
-    VkWriteDescriptorSet wds[3] = {
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[0], NULL },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[1], NULL },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds, 2, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[2], NULL },
-    };
-    v->update_ds(v->dev, 3, wds, 0, NULL);
+    VkDescriptorBufferInfo bi[HELIX_VK_MAX_BATCH_OPS * 3];
+    VkWriteDescriptorSet wds[HELIX_VK_MAX_BATCH_OPS * 3];
+    for (uint32_t i = 0; i < n_ops; i++) {
+        struct helix_bk_buf_vk* wb = (struct helix_bk_buf_vk*)ops[i].w_buf;
+        bi[i * 3 + 0] = (VkDescriptorBufferInfo){ wb->buf, 0, wb->bytes };
+        bi[i * 3 + 1] = (VkDescriptorBufferInfo){ v->x_buf, 0, x_bytes };
+        bi[i * 3 + 2] = (VkDescriptorBufferInfo){ v->y_buf, y_off[i], y_sz[i] };
+        for (uint32_t b = 0; b < 3; b++) {
+            wds[i * 3 + b] = (VkWriteDescriptorSet){
+                VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, v->q_ds[i], b, 0, 1,
+                VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NULL, &bi[i * 3 + b], NULL
+            };
+        }
+    }
+    v->update_ds(v->dev, n_ops * 3u, wds, 0, NULL);
 
-    uint32_t pc[3] = { rows, cols, n_tok };
+    /* Record ALL independent ops into ONE command buffer, ONE submit, ONE fence wait! */
     v->reset_fences(v->dev, 1, &v->q_fence);
     v->reset_cb(v->q_cb, 0);
     VkCommandBufferBeginInfo cbbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_ONE_TIME_SUBMIT, NULL };
     v->begin_cb(v->q_cb, &cbbi);
-    v->cmd_bind_pipe(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
-    v->cmd_bind_ds(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pl_q, 0, 1, &v->q_ds, 0, NULL);
-    v->cmd_push(v->q_cb, v->pl_q, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
-    uint32_t gx = (ggml_type == 12u || ggml_type == 14u) ? rows : ((rows + 63u) / 64u);
-    v->cmd_dispatch(v->q_cb, gx, n_tok, 1u);
+    for (uint32_t i = 0; i < n_ops; i++) {
+        uint32_t pc[3] = { ops[i].rows, ops[i].cols, ops[i].n_tok };
+        uint32_t gx = (ops[i].ggml_type == 12u || ops[i].ggml_type == 14u)
+                          ? ops[i].rows
+                          : ((ops[i].rows + 63u) / 64u);
+        v->cmd_bind_pipe(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipes[i]);
+        v->cmd_bind_ds(v->q_cb, VK_PIPELINE_BIND_POINT_COMPUTE, v->pl_q, 0, 1, &v->q_ds[i], 0, NULL);
+        v->cmd_push(v->q_cb, v->pl_q, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
+        v->cmd_dispatch(v->q_cb, gx, ops[i].n_tok, 1u);
+    }
     v->end_cb(v->q_cb);
 
     VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, 1, &v->q_cb, 0, NULL };
@@ -942,18 +1024,34 @@ helix_status_t helix_vk_qmatmul_persist(helix_bk_ctx_t* ctx, uint32_t ggml_type,
     double t2 = vk_now_ms();
     if (sr != VK_SUCCESS || wr != VK_SUCCESS) {
         if (sr == VK_ERROR_DEVICE_LOST || wr == VK_ERROR_DEVICE_LOST) v->dev_lost = 1;
-        fprintf(stderr, "[vk] submit=%d wait=%d%s\n", (int)sr, (int)wr,
+        fprintf(stderr, "[vk] batch submit=%d wait=%d%s\n", (int)sr, (int)wr,
                 v->dev_lost ? " (DEVICE LOST -> fallback)" : "");
         return HELIX_ERR_IO;
     }
 
-    memcpy(y, v->y_map, y_bytes);
+    size_t dl = 0;
+    for (uint32_t i = 0; i < n_ops; i++) {
+        memcpy(ops[i].y, (const uint8_t*)v->y_map + y_off[i], y_sz[i]);
+        dl += y_sz[i];
+    }
     double t3 = vk_now_ms();
 
-    v->q_ops++;
+    v->q_ops += n_ops;
+    v->q_submits += 1;
+    v->q_fences += 1;
+    v->q_upload_bytes += x_bytes;
+    v->q_download_bytes += dl;
     v->q_xfer_ms += (t1 - t0) + (t3 - t2);
     v->q_dispatch_ms += (t2 - t1);
     return HELIX_OK;
+}
+
+helix_status_t helix_vk_qmatmul_persist(helix_bk_ctx_t* ctx, uint32_t ggml_type,
+                                        helix_bk_buf_t* w_buf,
+                                        const float* x, float* y,
+                                        uint32_t rows, uint32_t cols, uint32_t n_tok) {
+    helix_vk_qop_t op = { ggml_type, w_buf, y, rows, cols, n_tok };
+    return helix_vk_qmatmul_batch_same_x(ctx, x, (size_t)n_tok * cols * sizeof(float), &op, 1u);
 }
 
 helix_status_t helix_vk_qmatmul(helix_bk_ctx_t* ctx, uint32_t ggml_type,
@@ -972,7 +1070,9 @@ void helix_vk_perf_reset(helix_bk_ctx_t* ctx) {
     if (!ctx) return;
     vk_state_t* v = ((struct helix_bk_ctx_vk*)ctx)->vk;
     if (!v) return;
-    v->q_ops = 0; v->q_dispatch_ms = 0.0; v->q_xfer_ms = 0.0;
+    v->q_ops = 0; v->q_submits = 0; v->q_fences = 0;
+    v->q_upload_bytes = 0; v->q_download_bytes = 0;
+    v->q_dispatch_ms = 0.0; v->q_xfer_ms = 0.0;
 }
 
 void helix_vk_perf_stats(const helix_bk_ctx_t* ctx, uint64_t* out_ops,
@@ -985,4 +1085,28 @@ void helix_vk_perf_stats(const helix_bk_ctx_t* ctx, uint64_t* out_ops,
     if (out_dispatch_ms) *out_dispatch_ms = v->q_dispatch_ms;
     if (out_xfer_ms) *out_xfer_ms = v->q_xfer_ms;
     if (out_persist_bytes) *out_persist_bytes = v->persist_bytes;
+}
+
+void helix_vk_perf_stats_v2(const helix_bk_ctx_t* ctx, helix_vk_perf_v2_t* out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (!ctx) return;
+    const vk_state_t* v = ((const struct helix_bk_ctx_vk*)ctx)->vk;
+    if (!v) return;
+    out->ops = v->q_ops;
+    out->submits = v->q_submits;
+    out->fences = v->q_fences;
+    out->upload_bytes = v->q_upload_bytes;
+    out->download_bytes = v->q_download_bytes;
+    out->alloc_count = v->q_alloc_count;
+    out->persist_bytes = v->persist_bytes;
+    out->dispatch_ms = v->q_dispatch_ms;
+    out->xfer_ms = v->q_xfer_ms;
+    out->dedicated_vram_bytes = v->dedicated_vram_bytes;
+    out->shared_heap_bytes = v->shared_heap_bytes;
+    out->ext_mem_host = v->ext_mem_host;
+    out->ext_mem_budget = v->ext_mem_budget;
+    out->ext_push_desc = v->ext_push_desc;
+    out->ext_timeline_sem = v->ext_timeline_sem;
+    out->dev_lost = v->dev_lost;
 }

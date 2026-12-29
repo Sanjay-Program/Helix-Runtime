@@ -34,11 +34,12 @@
 
 *(Variance note: background system load differed between the 4.5 and 5.0-MB runs — CPU `pp` fell from `235.84` to `147.23 tok/s`, yet full Vulkan still beat its previous `pp`, `tg`, and `disp`!)*
 
-## 4. Next Bottleneck Identified (Exact Evidence)
+## 4. Milestone B.2 Command-Buffer Batching & Cost-Planner Results (`Intel UHD GT2`)
 
-The cooperative `Q4_K` kernel already hits **`14.78 GB/s` / `52.55 GOPS`** on `lm_head` (near the host's real memory bandwidth ceiling), and `Q6_K` jumped **`4.10×`** to **`11.02 GB/s`**.  
-However, full-model Vulkan decode (`2.69 tok/s` ≈ `371 ms/tok`) is now **submission/fence-latency bound** (~`224` separate `vkQueueSubmit` + `vkWaitForFences` round-trips per token).  
-**Next Milestone B.2 / C target:**
-1. Record multi-projection subgraphs into a **single command buffer submit** (eliminating ~200 fence waits per token).
-2. Add **zero-copy host-memory import** (`VK_EXT_external_memory_host`) on unified-memory iGPUs to remove the `372.4 MiB` duplicate weight copy.
-3. Add **multi-token register tiling** for prefill (`n_tok > 1`) so weights are loaded once per batch instead of `n_tok` times.
+See [HELIX_50_MB2_VALIDATION.md](../audit/HELIX_50_MB2_VALIDATION.md) and [helix50_mb2_optimized.json](../../benchmarks/results/helix50_mb2_optimized.json):
+- **`vkQueueSubmit` / `vkWaitForFences`:** `1,576 -> 904` total (**`197 -> 113 / token`, `-42.6%`**).
+- **Vulkan `disp` total:** `3732.2 ms -> 2335.7 ms` (**`-37.4%` vs MB, `-44.8%` vs Helix 4.5**).
+- **Vulkan prefill (`pp`):** `19.01 -> 29.89 tok/s` (**`+57.2%` vs MB, `+61.5%` vs Helix 4.5**).
+- **Vulkan decode (`tg`):** `2.69 -> 4.38 tok/s` (**`+62.8%` vs MB, `+84.8%` vs Helix 4.5**).
+- **Hybrid (`exec_planner`):** `38.16 -> 186.26 tok/s` (**`4.88×` faster**, honest `gpu=0, cpu=1576`, `cos=1.000000`).
+- **Next targets (Milestone C+):** GPU RMSNorm/RoPE/attention/SiLU to collapse submits `113 -> ~29/tok`, whole-mmap `VK_EXT_external_memory_host` zero-copy import, and lazy GPU weight upload in hybrid mode.

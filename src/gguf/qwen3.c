@@ -3,6 +3,8 @@
 #include "bdna_qwen3.h"
 #include "bdna_qwen_quant.h"
 #include "../backend/backend.h"
+#include "../backend/mem_manager.h"
+#include "../graph/exec_planner.h"
 
 #include <float.h>
 #include <math.h>
@@ -104,12 +106,16 @@ struct bdna_qwen3_model {
     uint64_t repack_bytes;
     qwen3_layer_t* layers;
 
-    /* Helix 4.5 Vulkan quantized GPU backend state (persistent weight buffers). */
+    /* Helix 4.5/5.0-MB2 Vulkan + planner + unified memory-manager state. */
     bdna_gpu_mode_t gpu_mode;
     uint64_t gpu_min_work;
     helix_bk_ctx_t* vk_ctx;
     helix_bk_buf_t* vk_output;
+    helix_mem_mgr_t* mem_mgr;
+    helix_dev_cost_profile_t cost_prof;
     uint64_t gpu_cpu_fallback_ops;
+    uint64_t planner_gpu_choices;
+    uint64_t planner_cpu_choices;
 
     float* rope_cos;
     float* rope_sin;
@@ -406,47 +412,38 @@ static int use_q8k_for_tensor(const bdna_qwen3_model_t* m, uint32_t type) {
            type == BDNA_GGML_TYPE_Q6_K;
 }
 
-static void project_one_vk(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
-                           const void* w_p16, helix_bk_buf_t* vk_w,
-                           const float* xf, const bdna_ggml_q8_k_t* xq, float* out) {
-    if (m->vk_ctx && vk_w && m->gpu_mode == BDNA_GPU_VULKAN) {
-        if (helix_vk_qmatmul_persist(m->vk_ctx, t->type, vk_w, xf, out,
-                                     (uint32_t)t->dims[1], (uint32_t)t->dims[0], 1u) == HELIX_OK) {
-            return;
-        }
-    }
-    if (m->vk_ctx) m->gpu_cpu_fallback_ops++;
-    mat_job_t job = {
-        .use_q8k = use_q8k_for_tensor(m, t->type) && xq != NULL,
-        .type = t->type,
-        .w = t->data,
-        .w_p16 = w_p16,
-        .xf = xf,
-        .xq = xq,
-        .n_tok = 1,
-        .x_stride_blocks = (size_t)(t->dims[0] / BDNA_GGML_QK_K),
-        .out = out,
-        .out_stride = (size_t)t->dims[1],
-        .rows = (size_t)t->dims[1],
-        .cols = (size_t)t->dims[0],
-    };
-    pool_dispatch(m, &job);
+static helix_quant_id_t qid_from_ggml_type(uint32_t t) {
+    const helix_quant_desc_t* d = helix_quant_from_ggml(t);
+    return d ? d->id : HELIX_QT_F32;
 }
 
-static void project_batch_vk(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
-                             const void* w_p16, helix_bk_buf_t* vk_w,
-                             const float* xf, const bdna_ggml_q8_k_t* xq,
-                             size_t n_tok, float* out) {
-    uint64_t work = (uint64_t)t->dims[1] * (uint64_t)n_tok;
-    int use_gpu = m->vk_ctx && vk_w &&
-                  (m->gpu_mode == BDNA_GPU_VULKAN ||
-                   (m->gpu_mode == BDNA_GPU_HYBRID && work >= m->gpu_min_work));
-    if (use_gpu) {
-        if (helix_vk_qmatmul_persist(m->vk_ctx, t->type, vk_w, xf, out,
-                                     (uint32_t)t->dims[1], (uint32_t)t->dims[0], (uint32_t)n_tok) == HELIX_OK) {
-            return;
-        }
+static int planner_allows_gpu(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
+                              helix_bk_buf_t* vk_w, size_t n_tok) {
+    if (!m->vk_ctx || !vk_w || helix_vk_ctx_device_lost(m->vk_ctx)) return 0;
+    if (m->gpu_mode == BDNA_GPU_VULKAN) return 1;
+    if (m->gpu_mode != BDNA_GPU_HYBRID) return 0;
+    helix_plan_node_t node = {
+        .op = (n_tok > 1) ? HELIX_OP_QMATMUL : HELIX_OP_GEMV,
+        .weight_quant = qid_from_ggml_type(t->type),
+        .m = (uint32_t)n_tok,
+        .n = (uint32_t)t->dims[1],
+        .k = (uint32_t)t->dims[0],
+        .weights_on_gpu = 1,
+        .allow_gpu = 1,
+    };
+    helix_plan_decision_t dec;
+    if (helix_plan_decide_op(&m->cost_prof, &node, &dec) == HELIX_OK &&
+        dec.chosen != HELIX_BK_CPU) {
+        m->planner_gpu_choices++;
+        return 1;
     }
+    m->planner_cpu_choices++;
+    return 0;
+}
+
+static void run_cpu_mat(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
+                        const void* w_p16, const float* xf, const bdna_ggml_q8_k_t* xq,
+                        size_t n_tok, float* out) {
     if (m->vk_ctx) m->gpu_cpu_fallback_ops++;
     mat_job_t job = {
         .use_q8k = use_q8k_for_tensor(m, t->type) && xq != NULL,
@@ -463,6 +460,81 @@ static void project_batch_vk(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
         .cols = (size_t)t->dims[0],
     };
     pool_dispatch(m, &job);
+}
+
+static void project_one_vk(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
+                           const void* w_p16, helix_bk_buf_t* vk_w,
+                           const float* xf, const bdna_ggml_q8_k_t* xq, float* out) {
+    if (planner_allows_gpu(m, t, vk_w, 1)) {
+        if (helix_vk_qmatmul_persist(m->vk_ctx, t->type, vk_w, xf, out,
+                                     (uint32_t)t->dims[1], (uint32_t)t->dims[0], 1u) == HELIX_OK) {
+            return;
+        }
+    }
+    run_cpu_mat(m, t, w_p16, xf, xq, 1, out);
+}
+
+static void project_batch_vk(bdna_qwen3_model_t* m, const bdna_gguf_tensor_t* t,
+                             const void* w_p16, helix_bk_buf_t* vk_w,
+                             const float* xf, const bdna_ggml_q8_k_t* xq,
+                             size_t n_tok, float* out) {
+    if (planner_allows_gpu(m, t, vk_w, n_tok)) {
+        if (helix_vk_qmatmul_persist(m->vk_ctx, t->type, vk_w, xf, out,
+                                     (uint32_t)t->dims[1], (uint32_t)t->dims[0], (uint32_t)n_tok) == HELIX_OK) {
+            return;
+        }
+    }
+    run_cpu_mat(m, t, w_p16, xf, xq, n_tok, out);
+}
+
+/* Helix 5.0 Milestone B.2: Submit up to HELIX_VK_MAX_BATCH_OPS independent
+ * projections sharing `xf` into ONE Vulkan command buffer + ONE fence wait!
+ * Safe atomic fallback: on any failure, retries all ops in the group on CPU. */
+typedef struct {
+    const bdna_gguf_tensor_t* t;
+    const void* w_p16;
+    helix_bk_buf_t* vk_w;
+    float* out;
+} qgroup_item_t;
+
+static void project_group_vk(bdna_qwen3_model_t* m, const qgroup_item_t* items, uint32_t n_items,
+                             const float* xf, const bdna_ggml_q8_k_t* xq, size_t n_tok) {
+    helix_vk_qop_t vk_ops[HELIX_VK_MAX_BATCH_OPS];
+    uint32_t gpu_idx[HELIX_VK_MAX_BATCH_OPS];
+    uint32_t n_gpu = 0;
+    size_t x_bytes = n_tok * (size_t)items[0].t->dims[0] * sizeof(float);
+
+    if (m->vk_ctx && !helix_vk_ctx_device_lost(m->vk_ctx) && n_items <= HELIX_VK_MAX_BATCH_OPS) {
+        for (uint32_t i = 0; i < n_items; i++) {
+            if (planner_allows_gpu(m, items[i].t, items[i].vk_w, n_tok)) {
+                vk_ops[n_gpu] = (helix_vk_qop_t){
+                    .ggml_type = items[i].t->type,
+                    .w_buf = items[i].vk_w,
+                    .y = items[i].out,
+                    .rows = (uint32_t)items[i].t->dims[1],
+                    .cols = (uint32_t)items[i].t->dims[0],
+                    .n_tok = (uint32_t)n_tok,
+                };
+                gpu_idx[n_gpu] = i;
+                n_gpu++;
+            }
+        }
+        if (n_gpu > 0) {
+            if (helix_vk_qmatmul_batch_same_x(m->vk_ctx, xf, x_bytes, vk_ops, n_gpu) == HELIX_OK) {
+                /* Run any non-GPU ops on CPU and return cleanly. */
+                for (uint32_t i = 0; i < n_items; i++) {
+                    int ran = 0;
+                    for (uint32_t g = 0; g < n_gpu; g++) if (gpu_idx[g] == i) { ran = 1; break; }
+                    if (!ran) run_cpu_mat(m, items[i].t, items[i].w_p16, xf, xq, n_tok, items[i].out);
+                }
+                return;
+            }
+        }
+    }
+    /* Safe fallback for all ops on CPU (device lost, error, or CPU-only mode). */
+    for (uint32_t i = 0; i < n_items; i++) {
+        run_cpu_mat(m, items[i].t, items[i].w_p16, xf, xq, n_tok, items[i].out);
+    }
 }
 
 #if defined(BDNA_HAVE_AVX512_VNNI_KERNELS)
@@ -1478,14 +1550,41 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
         }
     }
 #endif
-    /* Helix 4.5: Upload persistent quantized Q4_K/Q6_K/Q8_0 weights to Vulkan GPU.
-     * On failure or OOM, cleanly releases partial state and falls back to CPU p16. */
+    /* Helix 5.0 Milestone B.2: Initialize unified memory manager & cost-based planner. */
+    m->cost_prof = helix_plan_profile_measured_host_tgl();
+    if (helix_mem_mgr_create(&m->mem_mgr) == HELIX_OK) {
+        (void)helix_mem_reserve(m->mem_mgr, HELIX_MEM_POOL_MMAP_WEIGHTS, (uint64_t)g->file_size);
+        if (m->repack_bytes > 0) {
+            (void)helix_mem_reserve(m->mem_mgr, HELIX_MEM_POOL_HOST_RAM, m->repack_bytes);
+        }
+    }
+    /* Helix 4.5/5.0-MB2: Upload persistent quantized Q4_K/Q6_K/Q8_0 weights to Vulkan GPU.
+     * Enforces memory-manager budget; on failure/OOM falls back cleanly to CPU p16. */
     if (m->gpu_mode != BDNA_GPU_OFF) {
         char vk_err[256] = {0};
         if (helix_bk_open(HELIX_BK_VULKAN, &m->vk_ctx, vk_err, sizeof(vk_err)) == HELIX_OK) {
+            helix_vk_perf_v2_t vinfo;
+            helix_vk_perf_stats_v2(m->vk_ctx, &vinfo);
+            m->cost_prof.gpu_available = 1;
+            m->cost_prof.gpu_is_discrete = (vinfo.dedicated_vram_bytes > 0);
+            m->cost_prof.gpu_free_bytes = vinfo.dedicated_vram_bytes > 0
+                                              ? vinfo.dedicated_vram_bytes
+                                              : vinfo.shared_heap_bytes;
+            if (m->mem_mgr) {
+                helix_mem_set_budget(m->mem_mgr, HELIX_MEM_POOL_DEDICATED_VRAM, vinfo.dedicated_vram_bytes);
+                helix_mem_set_budget(m->mem_mgr, HELIX_MEM_POOL_SHARED_IGPU, vinfo.shared_heap_bytes);
+                uint64_t p_budget = vinfo.dedicated_vram_bytes > 0
+                                        ? vinfo.dedicated_vram_bytes
+                                        : vinfo.shared_heap_bytes;
+                if (p_budget > 0) helix_mem_set_budget(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, p_budget);
+            }
             size_t max_in = (size_t)(cfg.hidden_size > cfg.q_dim ? cfg.hidden_size : cfg.q_dim);
             if ((size_t)cfg.intermediate_size > max_in) max_in = (size_t)cfg.intermediate_size;
             size_t max_out = max_in > (size_t)cfg.vocab_size ? max_in : (size_t)cfg.vocab_size;
+            size_t max_group_y = (size_t)(cfg.q_dim + 2 * cfg.kv_dim) + 1024u;
+            if ((size_t)(2 * cfg.intermediate_size) + 1024u > max_group_y)
+                max_group_y = (size_t)(2 * cfg.intermediate_size) + 1024u;
+            if (max_group_y > max_out) max_out = max_group_y;
             size_t B_sz = (size_t)m->batch_size;
             uint64_t avail_vk = bdna_os_mem_available_bytes();
             int ok_vk = (avail_vk == 0 || avail_vk > g->file_size + 256ULL * 1024ULL * 1024ULL);
@@ -1503,15 +1602,24 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
                     };
                     for (int k = 0; k < 7; k++) {
                         if (helix_vk_quant_supported(ts[k]->type)) {
+                            uint64_t pad_b = ((uint64_t)ts[k]->byte_size + 3ULL) & ~3ULL;
+                            if (m->mem_mgr && helix_mem_reserve(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, pad_b) != HELIX_OK) {
+                                ok_vk = 0; break;
+                            }
                             if (helix_vk_upload_persist(m->vk_ctx, ts[k]->data, (size_t)ts[k]->byte_size, dst[k]) != HELIX_OK) {
+                                if (m->mem_mgr) (void)helix_mem_release(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, pad_b);
                                 ok_vk = 0; break;
                             }
                         }
                     }
                 }
                 if (ok_vk && helix_vk_quant_supported(m->output_weight->type)) {
-                    if (helix_vk_upload_persist(m->vk_ctx, m->output_weight->data,
-                                                (size_t)m->output_weight->byte_size, &m->vk_output) != HELIX_OK) {
+                    uint64_t pad_b = ((uint64_t)m->output_weight->byte_size + 3ULL) & ~3ULL;
+                    if (m->mem_mgr && helix_mem_reserve(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, pad_b) != HELIX_OK) {
+                        ok_vk = 0;
+                    } else if (helix_vk_upload_persist(m->vk_ctx, m->output_weight->data,
+                                                       (size_t)m->output_weight->byte_size, &m->vk_output) != HELIX_OK) {
+                        if (m->mem_mgr) (void)helix_mem_release(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, pad_b);
                         ok_vk = 0;
                     }
                 }
@@ -1530,6 +1638,11 @@ bdna_status_t bdna_qwen3_load(const char* gguf_path,
                 }
                 helix_bk_free(m->vk_ctx, m->vk_output); m->vk_output = NULL;
                 helix_bk_close(m->vk_ctx); m->vk_ctx = NULL;
+                if (m->mem_mgr) {
+                    helix_mem_pool_stats_t ps;
+                    if (helix_mem_get_stats(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, &ps) == HELIX_OK && ps.used_bytes > 0)
+                        (void)helix_mem_release(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, ps.used_bytes);
+                }
                 fprintf(stderr, "[vulkan] insufficient RAM or upload error; falling back cleanly to CPU\n");
             }
         } else {
@@ -1567,6 +1680,10 @@ void bdna_qwen3_destroy(bdna_qwen3_model_t* m) {
         helix_bk_free(m->vk_ctx, m->vk_output);
         helix_bk_close(m->vk_ctx);
         m->vk_ctx = NULL;
+    }
+    if (m->mem_mgr) {
+        helix_mem_mgr_destroy(m->mem_mgr);
+        m->mem_mgr = NULL;
     }
     if (m->layers) {
         for (int l = 0; l < m->cfg.n_layers; l++) {
@@ -1615,6 +1732,46 @@ void bdna_qwen3_gpu_stats(const bdna_qwen3_model_t* m,
         if (out_persist_bytes) *out_persist_bytes = 0;
     }
 }
+void bdna_qwen3_gpu_stats_v2(const bdna_qwen3_model_t* m, bdna_qwen3_gpu_stats_v2_t* out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (!m) return;
+    out->active = (m->vk_ctx != NULL);
+    out->device_name = m->vk_ctx ? helix_bk_ctx_device_name(m->vk_ctx) : "cpu";
+    out->cpu_fallback_ops = m->gpu_cpu_fallback_ops;
+    out->planner_gpu_choices = m->planner_gpu_choices;
+    out->planner_cpu_choices = m->planner_cpu_choices;
+    if (m->vk_ctx) {
+        helix_vk_perf_v2_t vp;
+        helix_vk_perf_stats_v2(m->vk_ctx, &vp);
+        out->dev_lost = vp.dev_lost;
+        out->ops = vp.ops;
+        out->submits = vp.submits;
+        out->fences = vp.fences;
+        out->upload_bytes = vp.upload_bytes;
+        out->download_bytes = vp.download_bytes;
+        out->alloc_count = vp.alloc_count;
+        out->persist_bytes = vp.persist_bytes;
+        out->dedicated_vram_bytes = vp.dedicated_vram_bytes;
+        out->shared_heap_bytes = vp.shared_heap_bytes;
+        out->dispatch_ms = vp.dispatch_ms;
+        out->xfer_ms = vp.xfer_ms;
+        out->ext_mem_host = vp.ext_mem_host;
+        out->ext_mem_budget = vp.ext_mem_budget;
+        out->ext_push_desc = vp.ext_push_desc;
+        out->ext_timeline_sem = vp.ext_timeline_sem;
+    }
+    if (m->mem_mgr) {
+        helix_mem_pool_stats_t ps;
+        if (helix_mem_get_stats(m->mem_mgr, HELIX_MEM_POOL_PERSIST_GPU, &ps) == HELIX_OK)
+            out->mem_mgr_persist_used = ps.used_bytes;
+        if (helix_mem_get_stats(m->mem_mgr, HELIX_MEM_POOL_HOST_RAM, &ps) == HELIX_OK)
+            out->mem_mgr_host_used = ps.used_bytes;
+    }
+}
+void bdna_qwen3_inject_gpu_fault(bdna_qwen3_model_t* m) {
+    if (m && m->vk_ctx) helix_vk_inject_device_lost(m->vk_ctx);
+}
 void bdna_qwen3_reset(bdna_qwen3_model_t* m) { if (m) m->cur_pos = 0; }
 int bdna_qwen3_pos(const bdna_qwen3_model_t* m) { return m ? m->cur_pos : 0; }
 void bdna_qwen3_set_pos(bdna_qwen3_model_t* m, int pos) {
@@ -1659,9 +1816,12 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
             xq_h = m->q8k_hidden;
         }
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
-        project_one_vk(m, ly->attn_q, ly->attn_q_p16, ly->vk_q, m->xb, xq_h, m->q);
-        project_one_vk(m, ly->attn_k, ly->attn_k_p16, ly->vk_k, m->xb, xq_h, m->k);
-        project_one_vk(m, ly->attn_v, ly->attn_v_p16, ly->vk_v, m->xb, xq_h, m->v);
+        qgroup_item_t qkv_grp[3] = {
+            { ly->attn_q, ly->attn_q_p16, ly->vk_q, m->q },
+            { ly->attn_k, ly->attn_k_p16, ly->vk_k, m->k },
+            { ly->attn_v, ly->attn_v_p16, ly->vk_v, m->v },
+        };
+        project_group_vk(m, qkv_grp, 3, m->xb, xq_h, 1);
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_qkv += tp1 - tp0; tp0 = tp1; }
 
         if (c->has_qk_norm && ly->attn_q_norm && ly->attn_k_norm) {
@@ -1693,8 +1853,11 @@ bdna_status_t bdna_qwen3_forward(bdna_qwen3_model_t* m, int token_id,
             xq_h = m->q8k_hidden;
         }
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
-        project_one_vk(m, ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->xb, xq_h, m->hb);
-        project_one_vk(m, ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->xb, xq_h, m->hb2);
+        qgroup_item_t gu_grp[2] = {
+            { ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->hb },
+            { ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->hb2 },
+        };
+        project_group_vk(m, gu_grp, 2, m->xb, xq_h, 1);
         if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
         silu_mul_row(m->hb, m->hb2, c->intermediate_size);
 
@@ -1773,10 +1936,13 @@ static bdna_status_t prefill_impl(bdna_qwen3_model_t* m,
             pool_for(m, chunk, pf_norm_q8_task, &pc);
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
 
-            /* Batched Q, K, V projections (each weight read ONCE per chunk!) */
-            project_batch_vk(m, ly->attn_q, ly->attn_q_p16, ly->vk_q, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_q);
-            project_batch_vk(m, ly->attn_k, ly->attn_k_p16, ly->vk_k, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_k);
-            project_batch_vk(m, ly->attn_v, ly->attn_v_p16, ly->vk_v, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_v);
+            /* Batched Q, K, V projections (1 command buffer submit + 1 fence wait!) */
+            qgroup_item_t qkv_grp[3] = {
+                { ly->attn_q, ly->attn_q_p16, ly->vk_q, m->b_q },
+                { ly->attn_k, ly->attn_k_p16, ly->vk_k, m->b_k },
+                { ly->attn_v, ly->attn_v_p16, ly->vk_v, m->b_v },
+            };
+            project_group_vk(m, qkv_grp, 3, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk);
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_qkv += tp1 - tp0; tp0 = tp1; }
 
             /* Per-token Q/K norm, RoPE, KV-cache store (barrier), then parallel causal attention + Q8_K */
@@ -1795,9 +1961,12 @@ static bdna_status_t prefill_impl(bdna_qwen3_model_t* m,
             pool_for(m, chunk, pf_norm_q8_task, &pc);
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_norm += tp1 - tp0; tp0 = tp1; }
 
-            /* Batched gate & up projections */
-            project_batch_vk(m, ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_hb);
-            project_batch_vk(m, ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk, m->b_hb2);
+            /* Batched gate & up projections (1 command buffer submit + 1 fence wait!) */
+            qgroup_item_t gu_grp[2] = {
+                { ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->b_hb },
+                { ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->b_hb2 },
+            };
+            project_group_vk(m, gu_grp, 2, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, chunk);
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_gu += tp1 - tp0; tp0 = tp1; }
             pool_for(m, chunk, pf_silu_q8_task, &pc);
             if (m->prof_on) { double tp1 = prof_now_ms(); m->prof_silu += tp1 - tp0; tp0 = tp1; }
@@ -2087,9 +2256,12 @@ bdna_status_t bdna_qwen3_step_batch(bdna_qwen3_model_t* m,
         };
         pool_for(m, n_items, pf_norm_q8_task, &pc);
 
-        project_batch_vk(m, ly->attn_q, ly->attn_q_p16, ly->vk_q, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_q);
-        project_batch_vk(m, ly->attn_k, ly->attn_k_p16, ly->vk_k, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_k);
-        project_batch_vk(m, ly->attn_v, ly->attn_v_p16, ly->vk_v, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_v);
+        qgroup_item_t qkv_grp[3] = {
+            { ly->attn_q, ly->attn_q_p16, ly->vk_q, m->b_q },
+            { ly->attn_k, ly->attn_k_p16, ly->vk_k, m->b_k },
+            { ly->attn_v, ly->attn_v_p16, ly->vk_v, m->b_v },
+        };
+        project_group_vk(m, qkv_grp, 3, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items);
 
         seq_batch_ctx_t sc = { .m = m, .ly = ly, .items = items, .n_tok = n_items, .layer = l, .can_q8_q = can_q8_q };
         pool_for(m, n_items, seq_qk_rope_kv_task, &sc);
@@ -2102,8 +2274,11 @@ bdna_status_t bdna_qwen3_step_batch(bdna_qwen3_model_t* m,
         pc.norm_w = (const float*)ly->ffn_norm->data;
         pool_for(m, n_items, pf_norm_q8_task, &pc);
 
-        project_batch_vk(m, ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_hb);
-        project_batch_vk(m, ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items, m->b_hb2);
+        qgroup_item_t gu_grp[2] = {
+            { ly->ffn_gate, ly->ffn_gate_p16, ly->vk_gate, m->b_hb },
+            { ly->ffn_up,   ly->ffn_up_p16,   ly->vk_up,   m->b_hb2 },
+        };
+        project_group_vk(m, gu_grp, 2, m->b_xb, can_q8_h ? m->b_q8k_hidden : NULL, n_items);
         pool_for(m, n_items, pf_silu_q8_task, &pc);
 
         project_batch_vk(m, ly->ffn_down, ly->ffn_down_p16, ly->vk_down, m->b_hb, can_q8_f ? m->b_q8k_ffn : NULL, n_items, m->b_xb);

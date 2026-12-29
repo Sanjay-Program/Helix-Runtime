@@ -108,9 +108,41 @@ const char* helix_vk_ctx_device_name(const helix_bk_ctx_t* ctx);
 
 /* Helix 4.5: Persistent quantized GPU weight buffers + reusable scratch dispatch.
  * ggml_type supports BDNA_GGML_TYPE_Q4_K (12), BDNA_GGML_TYPE_Q6_K (14), BDNA_GGML_TYPE_Q8_0 (8). */
+/* Helix 5.0 Milestone B.2: Multi-op command-buffer batching + rich telemetry. */
+#define HELIX_VK_MAX_BATCH_OPS 4
+
+typedef struct {
+    uint32_t ggml_type;
+    helix_bk_buf_t* w_buf;
+    float* y;
+    uint32_t rows;
+    uint32_t cols;
+    uint32_t n_tok;
+} helix_vk_qop_t;
+
+typedef struct {
+    uint64_t ops;
+    uint64_t submits;
+    uint64_t fences;
+    uint64_t upload_bytes;
+    uint64_t download_bytes;
+    uint64_t alloc_count;
+    uint64_t persist_bytes;
+    double dispatch_ms;
+    double xfer_ms;
+    uint64_t dedicated_vram_bytes;
+    uint64_t shared_heap_bytes;
+    int ext_mem_host;
+    int ext_mem_budget;
+    int ext_push_desc;
+    int ext_timeline_sem;
+    int dev_lost;
+} helix_vk_perf_v2_t;
+
 int helix_vk_quant_supported(uint32_t ggml_type);
 int helix_vk_device_count(void);
 int helix_vk_ctx_device_lost(const helix_bk_ctx_t* ctx);
+void helix_vk_inject_device_lost(helix_bk_ctx_t* ctx); /* fault-injection test hook */
 helix_status_t helix_vk_alloc_scratch(helix_bk_ctx_t* ctx, size_t max_x_bytes, size_t max_y_bytes);
 helix_status_t helix_vk_upload_persist(helix_bk_ctx_t* ctx, const void* src, size_t bytes,
                                      helix_bk_buf_t** out);
@@ -118,6 +150,11 @@ helix_status_t helix_vk_qmatmul_persist(helix_bk_ctx_t* ctx, uint32_t ggml_type,
                                         helix_bk_buf_t* w_buf,
                                         const float* x, float* y,
                                         uint32_t rows, uint32_t cols, uint32_t n_tok);
+/* Records up to HELIX_VK_MAX_BATCH_OPS independent quantized projections sharing
+ * input `x` into ONE command buffer submit + ONE fence wait + ONE x upload. */
+helix_status_t helix_vk_qmatmul_batch_same_x(helix_bk_ctx_t* ctx,
+                                             const float* x, size_t x_bytes,
+                                             const helix_vk_qop_t* ops, uint32_t n_ops);
 /* One-shot quantized matmul helper (used by unit tests). */
 helix_status_t helix_vk_qmatmul(helix_bk_ctx_t* ctx, uint32_t ggml_type,
                                 const void* w_raw, size_t w_bytes,
@@ -127,6 +164,7 @@ void helix_vk_perf_reset(helix_bk_ctx_t* ctx);
 void helix_vk_perf_stats(const helix_bk_ctx_t* ctx, uint64_t* out_ops,
                          double* out_dispatch_ms, double* out_xfer_ms,
                          uint64_t* out_persist_bytes);
+void helix_vk_perf_stats_v2(const helix_bk_ctx_t* ctx, helix_vk_perf_v2_t* out);
 
 #ifdef __cplusplus
 }

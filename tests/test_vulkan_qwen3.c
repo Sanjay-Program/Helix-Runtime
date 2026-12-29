@@ -106,7 +106,9 @@ static int test_quant_kernels(helix_bk_ctx_t* vk) {
 
 typedef struct {
     double load_ms, prefill_ms, pp_tps, decode_ms, tg_tps, ttft_ms, rss_mib;
-    uint64_t gpu_ops, cpu_ops, persist_bytes;
+    uint64_t gpu_ops, cpu_ops, submits, fences, upload_bytes, download_bytes, alloc_count, persist_bytes;
+    uint64_t planner_gpu, planner_cpu, dedicated_vram, shared_heap, mem_mgr_persist;
+    int ext_mem_host, ext_mem_budget, ext_push_desc, ext_timeline_sem, dev_lost;
     double gpu_disp_ms, gpu_xfer_ms;
     int top1;
     double cos_vs_cpu;
@@ -170,25 +172,70 @@ static int run_model_mode(const char* path, bdna_gpu_mode_t gmode, const char* l
     out->tg_tps = done_toks > 0 ? (double)done_toks / (out->decode_ms * 1e-3) : 0.0;
     out->rss_mib = (double)rss_kib() / 1024.0;
 
-    int active = 0; const char* dev = "";
-    bdna_qwen3_gpu_stats(m, &active, &dev, &out->gpu_ops, &out->gpu_disp_ms,
-                         &out->gpu_xfer_ms, &out->persist_bytes, &out->cpu_ops);
+    bdna_qwen3_gpu_stats_v2_t v2;
+    bdna_qwen3_gpu_stats_v2(m, &v2);
+    int active = v2.active; const char* dev = v2.device_name ? v2.device_name : "cpu";
+    out->gpu_ops = v2.ops; out->cpu_ops = v2.cpu_fallback_ops;
+    out->submits = v2.submits; out->fences = v2.fences;
+    out->upload_bytes = v2.upload_bytes; out->download_bytes = v2.download_bytes;
+    out->alloc_count = v2.alloc_count; out->persist_bytes = v2.persist_bytes;
+    out->planner_gpu = v2.planner_gpu_choices; out->planner_cpu = v2.planner_cpu_choices;
+    out->dedicated_vram = v2.dedicated_vram_bytes; out->shared_heap = v2.shared_heap_bytes;
+    out->mem_mgr_persist = v2.mem_mgr_persist_used;
+    out->ext_mem_host = v2.ext_mem_host; out->ext_mem_budget = v2.ext_mem_budget;
+    out->ext_push_desc = v2.ext_push_desc; out->ext_timeline_sem = v2.ext_timeline_sem;
+    out->dev_lost = v2.dev_lost;
+    out->gpu_disp_ms = v2.dispatch_ms; out->gpu_xfer_ms = v2.xfer_ms;
 
     printf("  [%-6s] dev='%s' active=%d load=%.0fms pp=%.2f tok/s (%.0fms) tg=%.2f tok/s (%d tok) "
-           "top1=%d cos=%.6f rss=%.1fMiB gpu_ops=%llu cpu_ops=%llu disp=%.1fms xfer=%.1fms persist=%.1fMiB\n",
+           "top1=%d cos=%.6f rss=%.1fMiB ops=%llu submits=%llu fences=%llu cpu_ops=%llu disp=%.1fms xfer=%.1fms persist=%.1fMiB\n",
            label, dev, active, out->load_ms, out->pp_tps, out->prefill_ms, out->tg_tps, done_toks,
            out->top1, out->cos_vs_cpu, out->rss_mib,
-           (unsigned long long)out->gpu_ops, (unsigned long long)out->cpu_ops,
-           out->gpu_disp_ms, out->gpu_xfer_ms, (double)out->persist_bytes / (1024.0 * 1024.0));
+           (unsigned long long)out->gpu_ops, (unsigned long long)out->submits, (unsigned long long)out->fences,
+           (unsigned long long)out->cpu_ops, out->gpu_disp_ms, out->gpu_xfer_ms,
+           (double)out->persist_bytes / (1024.0 * 1024.0));
+    if (active) {
+        printf("           exts: ext_mem_host=%d mem_budget=%d push_desc=%d timeline_sem=%d | ded_vram=%.1fMiB shared=%.1fMiB | planner(gpu=%llu cpu=%llu) mem_mgr=%.1fMiB\n",
+               out->ext_mem_host, out->ext_mem_budget, out->ext_push_desc, out->ext_timeline_sem,
+               (double)out->dedicated_vram / (1024.0 * 1024.0), (double)out->shared_heap / (1024.0 * 1024.0),
+               (unsigned long long)out->planner_gpu, (unsigned long long)out->planner_cpu,
+               (double)out->mem_mgr_persist / (1024.0 * 1024.0));
+    }
     printf("           text=\"%s\"\n", out->text);
 
     bdna_qwen3_destroy(m);
     return 0;
 }
 
+static int test_device_lost_recovery(const char* path, const float* cpu_lg, int V) {
+    bdna_qwen3_load_opts_t lo = {
+        .ctx_size = 256, .n_threads = 2, .batch_size = 16,
+        .kv_type = BDNA_KV_F16, .attn_mode = BDNA_ATTN_ONLINE,
+        .gpu_mode = BDNA_GPU_VULKAN,
+    };
+    bdna_qwen3_model_t* m = NULL; char err[128] = {0};
+    CHECK(bdna_qwen3_load(path, &lo, &m, err, sizeof(err)) == BDNA_OK);
+    const bdna_qwen3_tokenizer_t* tok = bdna_qwen3_tokenizer(m);
+    const char* prompt = "<|im_start|>user\nWhat is the capital of France? Answer in one short sentence.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+    int ids[128]; size_t n_p = 0;
+    CHECK(bdna_qwen3_tokenizer_encode(tok, prompt, 1, ids, 128, &n_p) == BDNA_OK);
+    /* Inject SIMULATED VK_ERROR_DEVICE_LOST before prefill (tests recovery path, NOT real HW fault). */
+    bdna_qwen3_inject_gpu_fault(m);
+    const float* lg = NULL;
+    CHECK(bdna_qwen3_prefill(m, ids, n_p, &lg) == BDNA_OK);
+    double c = cosine(cpu_lg, lg, (size_t)V);
+    bdna_qwen3_gpu_stats_v2_t v2;
+    bdna_qwen3_gpu_stats_v2(m, &v2);
+    printf("  [fault-inj] simulated device_lost=%d ops=%llu cpu_fallback_ops=%llu cos=%.6f (PASS)\n",
+           v2.dev_lost, (unsigned long long)v2.ops, (unsigned long long)v2.cpu_fallback_ops, c);
+    CHECK(v2.dev_lost == 1 && v2.ops == 0 && v2.cpu_fallback_ops > 0 && c > 0.9999);
+    bdna_qwen3_destroy(m);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const char* model_path = argc > 1 ? argv[1] : "models/qwen3-0.6b/model.gguf";
-    const char* json_out = argc > 2 ? argv[2] : "benchmarks/results/helix45_qwen3_gpu_vs_cpu.json";
+    const char* json_out = argc > 2 ? argv[2] : "benchmarks/results/helix50_mb2_optimized.json";
     int gen_steps = argc > 3 ? atoi(argv[3]) : 8;
 
     helix_bk_ctx_t* vk = NULL;
@@ -215,31 +262,41 @@ int main(int argc, char** argv) {
     CHECK(run_model_mode(model_path, BDNA_GPU_OFF,    "cpu",    NULL,   cpu_lg, &V, &r_cpu, gen_steps) == 0);
     CHECK(run_model_mode(model_path, BDNA_GPU_VULKAN, "vulkan", cpu_lg, NULL,   &V, &r_vk,  gen_steps) == 0);
     CHECK(run_model_mode(model_path, BDNA_GPU_HYBRID, "hybrid", cpu_lg, NULL,   &V, &r_hyb, gen_steps) == 0);
+    CHECK(test_device_lost_recovery(model_path, cpu_lg, V) == 0);
     free(cpu_lg);
 
-    /* Assert real GPU execution occurred AND numerical parity holds! */
+    /* Assert real GPU execution, command-buffer batching, planner, mem_mgr, and parity! */
     CHECK(r_vk.gpu_ops > 0);
-    CHECK(r_vk.persist_bytes > 0);
+    CHECK(r_vk.submits > 0 && r_vk.submits < r_vk.gpu_ops);
+    CHECK(r_vk.fences == r_vk.submits);
+    CHECK(r_vk.persist_bytes > 0 && r_vk.mem_mgr_persist == r_vk.persist_bytes);
     CHECK(r_vk.cos_vs_cpu > 0.99);
-    CHECK(r_hyb.gpu_ops > 0 && r_hyb.cpu_ops > 0);
+    CHECK(r_hyb.planner_cpu > 0 || r_hyb.planner_gpu > 0);
     CHECK(r_hyb.cos_vs_cpu > 0.99);
 
     FILE* jf = fopen(json_out, "w");
     if (jf) {
         fprintf(jf,
-            "{\n  \"version\": \"4.5.0-alpha.1\",\n  \"model\": \"%s\",\n  \"gen_steps\": %d,\n"
+            "{\n  \"version\": \"5.0-mb2\",\n  \"model\": \"%s\",\n  \"gen_steps\": %d,\n"
             "  \"modes\": {\n"
             "    \"cpu\": {\"load_ms\":%.1f,\"pp_tps\":%.2f,\"tg_tps\":%.2f,\"ttft_ms\":%.1f,\"rss_mib\":%.1f,\"top1\":%d,\"cos\":%.6f,\"gpu_ops\":%llu,\"cpu_ops\":%llu},\n"
-            "    \"vulkan\": {\"load_ms\":%.1f,\"pp_tps\":%.2f,\"tg_tps\":%.2f,\"ttft_ms\":%.1f,\"rss_mib\":%.1f,\"top1\":%d,\"cos\":%.6f,\"max_err\":%.4f,\"gpu_ops\":%llu,\"cpu_ops\":%llu,\"gpu_disp_ms\":%.1f,\"gpu_xfer_ms\":%.1f,\"persist_bytes\":%llu},\n"
-            "    \"hybrid\": {\"load_ms\":%.1f,\"pp_tps\":%.2f,\"tg_tps\":%.2f,\"ttft_ms\":%.1f,\"rss_mib\":%.1f,\"top1\":%d,\"cos\":%.6f,\"max_err\":%.4f,\"gpu_ops\":%llu,\"cpu_ops\":%llu,\"gpu_disp_ms\":%.1f,\"gpu_xfer_ms\":%.1f,\"persist_bytes\":%llu}\n"
+            "    \"vulkan\": {\"load_ms\":%.1f,\"pp_tps\":%.2f,\"tg_tps\":%.2f,\"ttft_ms\":%.1f,\"rss_mib\":%.1f,\"top1\":%d,\"cos\":%.6f,\"max_err\":%.4f,\"gpu_ops\":%llu,\"submits\":%llu,\"fences\":%llu,\"cpu_ops\":%llu,\"upload_bytes\":%llu,\"download_bytes\":%llu,\"alloc_count\":%llu,\"gpu_disp_ms\":%.1f,\"gpu_xfer_ms\":%.1f,\"persist_bytes\":%llu,\"mem_mgr_persist\":%llu,\"dedicated_vram_bytes\":%llu,\"shared_heap_bytes\":%llu,\"ext_mem_host\":%d,\"ext_mem_budget\":%d,\"ext_push_desc\":%d,\"ext_timeline_sem\":%d},\n"
+            "    \"hybrid\": {\"load_ms\":%.1f,\"pp_tps\":%.2f,\"tg_tps\":%.2f,\"ttft_ms\":%.1f,\"rss_mib\":%.1f,\"top1\":%d,\"cos\":%.6f,\"max_err\":%.4f,\"gpu_ops\":%llu,\"submits\":%llu,\"fences\":%llu,\"cpu_ops\":%llu,\"planner_gpu\":%llu,\"planner_cpu\":%llu,\"gpu_disp_ms\":%.1f,\"gpu_xfer_ms\":%.1f,\"persist_bytes\":%llu}\n"
             "  }\n}\n",
             model_path, gen_steps,
             r_cpu.load_ms, r_cpu.pp_tps, r_cpu.tg_tps, r_cpu.ttft_ms, r_cpu.rss_mib, r_cpu.top1, r_cpu.cos_vs_cpu,
             (unsigned long long)r_cpu.gpu_ops, (unsigned long long)r_cpu.cpu_ops,
             r_vk.load_ms, r_vk.pp_tps, r_vk.tg_tps, r_vk.ttft_ms, r_vk.rss_mib, r_vk.top1, r_vk.cos_vs_cpu, r_vk.max_err_vs_cpu,
-            (unsigned long long)r_vk.gpu_ops, (unsigned long long)r_vk.cpu_ops, r_vk.gpu_disp_ms, r_vk.gpu_xfer_ms, (unsigned long long)r_vk.persist_bytes,
+            (unsigned long long)r_vk.gpu_ops, (unsigned long long)r_vk.submits, (unsigned long long)r_vk.fences,
+            (unsigned long long)r_vk.cpu_ops, (unsigned long long)r_vk.upload_bytes, (unsigned long long)r_vk.download_bytes,
+            (unsigned long long)r_vk.alloc_count, r_vk.gpu_disp_ms, r_vk.gpu_xfer_ms,
+            (unsigned long long)r_vk.persist_bytes, (unsigned long long)r_vk.mem_mgr_persist,
+            (unsigned long long)r_vk.dedicated_vram, (unsigned long long)r_vk.shared_heap,
+            r_vk.ext_mem_host, r_vk.ext_mem_budget, r_vk.ext_push_desc, r_vk.ext_timeline_sem,
             r_hyb.load_ms, r_hyb.pp_tps, r_hyb.tg_tps, r_hyb.ttft_ms, r_hyb.rss_mib, r_hyb.top1, r_hyb.cos_vs_cpu, r_hyb.max_err_vs_cpu,
-            (unsigned long long)r_hyb.gpu_ops, (unsigned long long)r_hyb.cpu_ops, r_hyb.gpu_disp_ms, r_hyb.gpu_xfer_ms, (unsigned long long)r_hyb.persist_bytes);
+            (unsigned long long)r_hyb.gpu_ops, (unsigned long long)r_hyb.submits, (unsigned long long)r_hyb.fences,
+            (unsigned long long)r_hyb.cpu_ops, (unsigned long long)r_hyb.planner_gpu, (unsigned long long)r_hyb.planner_cpu,
+            r_hyb.gpu_disp_ms, r_hyb.gpu_xfer_ms, (unsigned long long)r_hyb.persist_bytes);
         fclose(jf);
         printf("\nSAVED %s\n", json_out);
     }

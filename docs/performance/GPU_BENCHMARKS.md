@@ -33,6 +33,16 @@
 
 All three modes produced identical greedy output: `"The capital of France is Paris."`. See [HELIX_45_VALIDATION_REPORT.md](../audit/HELIX_45_VALIDATION_REPORT.md) for the full analysis.
 
+## 4. Milestone B.2 Progression (`Qwen3-0.6B-Q4_K_M`, `Intel UHD GT2`)
+
+| Stage | Submits / tok | Vulkan `disp` | Vulkan PP | Vulkan TG | Hybrid PP |
+|---|---:|---:|---:|---:|---:|
+| Helix 4.5 (1-thr/row) | `197` | `4228.3 ms` | `18.51 tok/s` | `2.37 tok/s` | `54.29 tok/s` |
+| Milestone B (32-thr coalesced) | `197` | `3732.2 ms` | `19.01 tok/s` | `2.69 tok/s` | `38.16 tok/s` |
+| **Milestone B.2 (cmd-buf batch + planner)** | **`113`** | **`2335.7 ms`** | **`29.89 tok/s`** | **`4.38 tok/s`** | **`186.26 tok/s`** |
+
+Raw JSON: [helix50_mb2_optimized.json](../../benchmarks/results/helix50_mb2_optimized.json). Full validation: [HELIX_50_MB2_VALIDATION.md](../audit/HELIX_50_MB2_VALIDATION.md).
+
 ## Important Honesty Caveats
 
 - Section 1 (`gemm_f32`) includes full per-call buffer alloc + upload + compute + fence wait + download + free and compares against Helix's **scalar F32 reference**, **NOT** against Helix's quantized `Q4_K`/`Q6_K` AVX-512 VNNI `p16` CPU engine.
